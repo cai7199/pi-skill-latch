@@ -99,7 +99,7 @@ import { configFile, debugLogPath, agentDir, loadConfig } from "./config.ts";
 import { buildConfigPrompt, configUnusable, type CommandDeps } from "./command.ts";
 import { claimEntry } from "./entry-gate.ts";
 import { SkillLatch, skillNameFromPath, type LatchedSkill } from "./lib/latch.ts";
-import { ACP_PACKAGE_NAMES, mentionsPackage } from "./lib/packages.ts";
+import { ACP_PACKAGE_NAMES, mentionsPackage, resolvePackageDir } from "./lib/packages.ts";
 import { nextPendingText } from "./lib/pending-text.ts";
 import { registerPromptGuidelines } from "./lib/prompt-guidelines.ts";
 import { searchToolSpec } from "./lib/search-tool.ts";
@@ -225,7 +225,7 @@ export default async function skillLatch(pi: ExtensionAPI): Promise<void> {
 			? packages.find((item) => typeof item === "string" && mentionsPackage(item, ACP_PACKAGE_NAMES))
 			: undefined;
 		if (typeof entry !== "string") return "missing";
-		return existsSync(join(agentDir(), entry)) ? "ok" : "broken";
+		return existsSync(resolvePackageDir(agentDir(), entry)) ? "ok" : "broken";
 	}
 
 	/**

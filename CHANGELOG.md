@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.2] - 2026-12-01
+
+**Fix — the startup check reported a healthy `billion-context` install as broken.** The check joined
+the raw `packages` entry onto the agent dir, so `npm:billion-context` resolved to
+`<agentDir>/npm:billion-context`, which never exists — every session warned. Entries are now resolved
+the way pi installs them (`npm:` → `npm/node_modules/<name>`, `git:` → `git/<host>/<path>`). Found on
+the same clean VM install, whose only ACP entry is an `npm:` spec.
+
 ## [0.5.1] - 2026-12-01
 
 **Fix — `/skill-latch` as the first thing in a fresh session said “no skills loaded”.** The command
