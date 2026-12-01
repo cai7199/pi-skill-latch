@@ -188,6 +188,14 @@ export default async function skillLatch(pi: ExtensionAPI): Promise<void> {
 	// 同一份数据供给两条通道：`<skill-hint>` 的候选与 `search_skills` 的检索，不两边各存一份。
 	let skills: SkillRef[] = [];
 
+	type SkillLike = { name: string; description?: string; filePath: string; disableModelInvocation?: boolean };
+	/** 宿主给的技能表 → 本包要的扁结构。`disableModelInvocation` 的不收：模型看不见它，提醒等于指空气。 */
+	function refsOf(all: readonly SkillLike[] | undefined): SkillRef[] {
+		return (all ?? [])
+			.filter((skill) => !skill.disableModelInvocation)
+			.map(({ name, description, filePath }) => ({ name, description, filePath }));
+	}
+
 	// 启动体检每会话一次：「表没配好」是状态不是事件，每轮报就成墙纸。
 	let configChecked = false;
 	// 体检要发通知，但 `before_agent_start` 的 event 里没有 ctx——`session_start` 存一份。
@@ -390,10 +398,7 @@ export default async function skillLatch(pi: ExtensionAPI): Promise<void> {
 
 	pi.on("before_agent_start", (event) => {
 		const all = event.systemPromptOptions?.skills ?? [];
-		// `disableModelInvocation` 的技能不写进 `<available_skills>`：模型看不见它，提醒就等于指空气。
-		skills = all
-			.filter((skill) => !skill.disableModelInvocation)
-			.map(({ name, description, filePath }) => ({ name, description, filePath }));
+		skills = refsOf(all);
 		// 摘掉原生清单（见文件头）：一个技能都没装时摘不摘都是空表，但也不该去动别人的字段。
 		if (event.systemPromptOptions && !settings.nativeSkillList) event.systemPromptOptions.skills = [];
 		// 清单到手才能判「词表配没配好」——体检挂在这里，每会话一次。
@@ -476,7 +481,13 @@ export default async function skillLatch(pi: ExtensionAPI): Promise<void> {
 	// 可选能力：宿主旧版本或测试用假 API 没有这两个方法时，整个扩展不该因此崩掉。
 	pi.registerCommand?.("skill-latch", {
 		description: "Hand the trigger-table setup to the model (it reads the config, asks you, writes it)",
-		handler: async () => {
+		handler: async (_args, ctx) => {
+			// 命令跳在第一次 `before_agent_start` 之前（新用户的第一件事就是敲它），闭包里的
+			// `skills` 这时还是空的——现问宿主要一次，别对着空表说“一个技能都没加载到”。
+			const live = (ctx as { getSystemPromptOptions?: () => { skills?: readonly SkillLike[] } } | undefined)
+				?.getSystemPromptOptions?.()?.skills;
+			const fresh = refsOf(live);
+			if (fresh.length > 0) skills = fresh;
 			pi.sendUserMessage?.(buildConfigPrompt(deps));
 		},
 	});

@@ -20,6 +20,16 @@ type Handler = (event: any) => unknown;
 class StubPi {
 	handlers = new Map<string, Handler[]>();
 	tools: any[] = [];
+	commands = new Map<string, any>();
+	sent: string[] = [];
+
+	registerCommand(name: string, spec: any): void {
+		this.commands.set(name, spec);
+	}
+
+	sendUserMessage(message: string): void {
+		this.sent.push(message);
+	}
 
 	on(event: string, handler: Handler): () => void {
 		const list = this.handlers.get(event) ?? [];
@@ -71,6 +81,22 @@ async function fixture(rawConfig: unknown): Promise<Fixture> {
 const systemOptions = (skillPath: string) => ({
 	skills: [{ name: "demo-skill", description: "Simulate circuits.", filePath: skillPath, baseDir: "" }],
 	promptGuidelines: [] as string[],
+});
+
+// 命令跳在第一次 `before_agent_start` 之前：新用户装完的第一件事就是敲 `/skill-latch`，
+// 这时闭包里的技能表还是空的。真实场景里踩过——VM 上发出去的是「一个技能都没加载到」。
+test("命令：第一次 before_agent_start 之前就要拿到技能表（向宿主现问）", async () => {
+	const { pi, skillPath } = await fixture({ "demo-skill": ["仿真"] });
+	const command = pi.commands.get("skill-latch");
+	assert.ok(command, "装完不配就是哑的，命令必须注册");
+
+	// 没跑过 before_agent_start，宿主才刚建好哇现问得到，闭包里还是空的
+	const ctx = { getSystemPromptOptions: () => systemOptions(skillPath) };
+	await command.handler("", ctx);
+
+	const prompt = pi.sent.at(-1) ?? "";
+	assert.ok(prompt.includes("demo-skill"), "提示词要带上技能名");
+	assert.ok(!prompt.includes("一个技能都没加载到"), "不该对着空表说话");
 });
 
 const text = (content: unknown): string => {

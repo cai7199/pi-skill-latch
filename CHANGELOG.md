@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.5.1] - 2026-12-01
+
+**Fix — `/skill-latch` as the first thing in a fresh session said “no skills loaded”.** The command
+runs before the first `before_agent_start`, so the skill list captured by that hook was still empty,
+and the prompt fell back to “nothing is loaded — say so first”. It now asks the host at command time
+(`ctx.getSystemPromptOptions()`), which is populated as soon as the session exists. Found on a clean
+Windows VM install, where typing `/skill-latch` right after `pi install` is exactly what a new user
+does.
+
 ## [Unreleased]
 
 ### Added
