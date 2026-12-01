@@ -116,8 +116,11 @@ Two things get reported at startup, once per session, and only when something is
 single line, because they call for the same action:
 
 ```text
-Warning：存在触发词表与skill错位或BCP占位问题，请执行/skill-latch
+Warning: 存在触发词表与skill错位或BCP占位问题，请执行/skill-latch
 ```
+
+(`Warning: ` is the prefix Pi adds for the warning level — the extension text starts at
+`存在`, so the line carries one prefix, not two.)
 
 - the word list matches no installed skill (the native `<available_skills>` list is hidden, so a
   mismatched table means hints never fire);

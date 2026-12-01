@@ -139,8 +139,11 @@ function debugDump(path: string, messages: readonly unknown[], entries: readonly
 	}
 }
 
-/** 启动体检的唯一文案：词表错位与 bcp 缺席合并成同一句，指向同一个动作。 */
-const STARTUP_WARNING = "Warning：存在触发词表与skill错位或BCP占位问题，请执行/skill-latch";
+/** 启动体检的唯一文案：词表错位与 bcp 缺席合并成同一句，指向同一个动作。
+ *
+ * 不带 `Warning：` 前缀：pi 按 level 渲染时会自己加 `Warning: `（`dist/main.js:551` 对诊断就是
+ * 这么拼的），用户实际看到的就是 `Warning: skill-latch: …`。自己再写一遍就成了双重前缀。 */
+const STARTUP_WARNING = "存在触发词表与skill错位或BCP占位问题，请执行/skill-latch";
 
 /** 用户向文档：README 的 Configure 一节（`/skill-latch` 交给模型读的就是这份）。 */
 const README_PATH = fileURLToPath(new URL("../README.md", import.meta.url));
