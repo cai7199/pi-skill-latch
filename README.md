@@ -112,14 +112,18 @@ Configuration stays out of the package: the file lives in `<agentDir>`, never in
 `pi update --extensions` cannot overwrite it and a fresh install starts from the example rather than
 from someone else's word list.
 
-Two things get reported at startup, once per session, and only when something is wrong:
+Two things get reported at startup, once per session, and only when something is wrong. They share a
+single line, because they call for the same action:
+
+```text
+Warning：存在触发词表与skill错位或BCP占位问题，请执行/skill-latch
+```
 
 - the word list matches no installed skill (the native `<available_skills>` list is hidden, so a
   mismatched table means hints never fire);
 - `billion-context` (ACP) is missing, or listed in `settings.json` with its directory gone. Without
-  ACP nothing folds, so the boundary notes are idle — ignore this if you only want on-demand loading.
-
-Both messages point at `/skill-latch`.
+  ACP nothing folds, so the boundary notes are idle — ignore that half if you only want on-demand
+  loading.
 
 The root of the file is a **word list**: skill name → trigger words. Three reserved keys carry the
 rest (`settings`, `presets`, `companion`, `noname`); their values are objects, so they never collide

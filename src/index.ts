@@ -139,6 +139,9 @@ function debugDump(path: string, messages: readonly unknown[], entries: readonly
 	}
 }
 
+/** 启动体检的唯一文案：词表错位与 bcp 缺席合并成同一句，指向同一个动作。 */
+const STARTUP_WARNING = "Warning：存在触发词表与skill错位或BCP占位问题，请执行/skill-latch";
+
 /** 用户向文档：README 的 Configure 一节（`/skill-latch` 交给模型读的就是这份）。 */
 const README_PATH = fileURLToPath(new URL("../README.md", import.meta.url));
 
@@ -209,34 +212,20 @@ export default async function skillLatch(pi: ExtensionAPI): Promise<void> {
 	}
 
 	/**
-	 * 启动体检：只在**用户还没把词表配好**时报一次（每会话一次）。两件检查：
+	 * 启动体检：**只报一条**，每会话一次。两个问题合并成同一句：
 	 *
-	 *  1. 有没有技能还没配词——原生的 `<available_skills>` 已被本扩展摘掉，没词的技能
-	 *     要么只剩「名字兜底」，要么根本够不着；
-	 *  2. bcp（billion-context）在不在——它才是这个扩展存在的理由（技能正文被折叠后能找回来），
-	 *     没装或装坏了，「钉住 / 找回」这一整条主线就是空转。
+	 *  1. 词表与已装技能对不上（或用户根本没配）；
+	 *  2. bcp（billion-context）不在或装坏了——它才是这个扩展存在的理由。
 	 *
-	 * 两件都会告诉用户「说 /skill-latch 让模型帮你配」。配好之后这里完全沉默。
+	 * 为什么合并：两种毛病指向同一个动作——让模型读现场帮你配。报两条只是把一句话拆成两句。
+	 * 配好之后这里完全沉默：配表是状态不是事件，每轮报就成墙纸。
 	 */
 	function checkConfigOnce(): void {
 		if (configChecked) return;
 		configChecked = true;
 		if (skills.length === 0) return;
-		const notify = (text: string) => {
-			hostCtx?.ui?.notify?.(text, "warning");
-		};
-		if (configUnusable(deps, existsSync(configPath))) {
-			notify("skill-latch: 触发词表与已装技能对不上，<skill-hint> 不会触发。说一句 /skill-latch，让模型读现场、问你怎么叫这些事，然后写配置。");
-			return;
-		}
-		const bcp = bcpState();
-		if (bcp !== "ok") {
-			notify(
-				bcp === "missing"
-					? "skill-latch: 没检测到 billion-context（bcp）——技能不会被折叠，钉住与找回这条主线用不上。只想按需加载的话可以忽略这条。"
-					: "skill-latch: settings 里写了 billion-context 但目录不在（升级/搬树后没装回来？）。技能不会被折叠，本扩展只剩按需加载。",
-			);
-		}
+		const broken = configUnusable(deps, existsSync(configPath)) || bcpState() !== "ok";
+		if (broken) hostCtx?.ui?.notify?.(STARTUP_WARNING, "warning");
 	}
 
 	pi.on("session_start", (_event, ctx) => {
