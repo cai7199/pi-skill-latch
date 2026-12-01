@@ -39,7 +39,7 @@ test("两种任务都先查 bcp 注册顺序，且必须排在其前面", () => 
 	for (const hasUserConfig of [false, true]) {
 		const text = buildConfigPrompt(deps({ hasUserConfig: () => hasUserConfig }));
 		assert.match(text, /billion-context/);
-		assert.match(text, /本包必须排在它\*\*之前\*\*，否则 skill-latch 失效/);
+		assert.match(text, /packages 数组里本包必须在它前面（更靠前 = 先加载），否则 skill-latch 失效/);
 	}
 });
 

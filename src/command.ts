@@ -67,7 +67,7 @@ export function buildConfigPrompt(deps: CommandDeps): string {
 	}
 	const missing = unconfiguredSkills(deps);
 	const bcp =
-		"1. 查本机有没有装 billion-context（bcp）这类管理上下文的扩展。装了的话，packages 里本包必须排在它**之前**，否则 skill-latch 失效";
+		"1. 查本机有没有装 billion-context（bcp）这类管理上下文的扩展。装了的话，packages 数组里本包必须在它前面（更靠前 = 先加载），否则 skill-latch 失效";
 
 	if (!deps.hasUserConfig()) {
 		return [
