@@ -37,18 +37,12 @@ Optional, but this is what makes the keyword hints fire: copy `skill-suggest.exa
 
 ## Compatibility
 
-Built and tested against `pi` **1.6.0**; `package.json` → `peerDependencies` requires `>=1.5.0`.
+`peerDependencies` requires `pi >=1.5.0`; built and tested against 1.7.0. The floor is the
+`context_with_system` hook plus `turn_end`'s `outcome` — a failed turn (rate limit, abort) must not
+wipe the hint before the retry sees it.
 
-The reason for the floor is the hint's lifetime. `<skill-hint>` expires at the end of a *turn* — one
-LLM request plus the tool calls it makes — rather than at the end of a user message. That boundary is
-`turn_end`, and its `outcome` field is what stops a failed turn (rate limit, abort) from wiping the
-slate before the retry sees the names again. Before 0.2.0 the same logic hung on `agent_settled`,
-which fires once the whole message settles: a message containing N requests re-read the hint N times,
-so the "costs nothing until needed" premise leaked on exactly the messages that used the most turns.
-
-`engines.node` is `>=22.18`, same as `pi`. ACP extras (compression boundary notes, folded-body
-notices, nudge filtering) stay optional and self-detecting: on stock Pi the package degrades to the
-keyword hint and `search_skills`.
+ACP extras (compression boundary notes, folded-body notices, nudge filtering) stay optional and
+self-detecting: on stock Pi the package degrades to the keyword hint and `search_skills`.
 
 ## How it works
 
@@ -65,29 +59,10 @@ With [ACP](#acp-optional-compression-boundary-notes) (`billion-context`) install
 one more thing: it reports where compression may cut **without folding the skill body you just
 read**, and tells the model when a body has already been folded into a summary.
 
-## Verify an install (maintainers)
+## Verify an install
 
-```bash
-npm run pack-check      # artifact survives install + pi's loader (no credentials)
-npm run fresh-check     # empty agent dir: pi discovers it, word list fires (no credentials)
-npm run fresh-check -- --auth <path/to/auth.json>   # plus one real turn calling search_skills
-npm run fresh-check -- --source git:github.com/cai7199/pi-skill-latch   # skip packing, pull what is published
-```
-
-`--source` swaps the tarball for a published spec (`git:…`, `npm:…`, a path), so the same check runs
-against what users actually install — still in a throwaway agent dir, still cleaned up afterwards.
-
-`pack-check` packs the tarball, installs it into an empty project, and loads **that copy** through
-pi's own jiti loader — asserting the hooks wired, `search_skills` registered, `<skill-hint>` injected
-and the tool answering. A working dev tree proves nothing about a published artifact: files move
-into `node_modules/` (where Node's native type stripping refuses
-`ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`), only `files`-whitelisted paths survive, and
-`typebox` arrives through `peerDependencies`.
-
-`fresh-check` goes one level up: it builds a throwaway agent dir whose only package is this one, so
-Pi's own discovery has to find it, then (with `--auth`) runs a single real turn against a model to
-prove `search_skills` answers. The credential file is only copied into the temp dir — never parsed,
-never printed.
+Maintainer checks — `npm run pack-check`, `npm run fresh-check` — live in
+[CONTRIBUTING.md](CONTRIBUTING.md). They prove the *packed artifact*, not the dev tree.
 
 ## Configure
 
@@ -174,11 +149,10 @@ Environment overrides win over the file: `SKILL_LATCH_NATIVE_SKILL_LIST=1`, `SKI
 
 ### Why a word list and not the description
 
-A description is written for the model, not for lexical matching: it is long, it is often English
-while the user types Chinese, and it repeats across skills. A hand-written list is one line per
-skill you care about, and it is the only place that knows "跑个仿真" means `spectre`. Skills without
-an entry still work: their name acts as the trigger word when it is at least 5 characters and not in
-`noname`, and `search_skills` searches names and descriptions too.
+A description is written for the model, not for matching: long, often English while the user types
+Chinese, and repeated across skills. A hand-written list is the only place that knows "跑个仿真"
+means `spectre`. Skills without an entry still work through their name (≥ 5 chars, not in `noname`)
+and through `search_skills`.
 
 ### Check what is reachable
 
@@ -198,14 +172,14 @@ Everything above works on stock Pi. If [ACP](https://www.npmjs.com/package/billi
 **0.1.216+** is loaded, this package also watches which skill bodies were read and reports the last
 message they safely fit under. While a skill is latched, the line is emitted **every turn**:
 
-```
+```text
 SKILL LATCH — paper (if still needed): endId must not exceed m00142. Past it the body folds to a
 summary (you'll be told). Ceiling, not target.
 ```
 
 Multiple skills share one line, sorted by boundary; `To keep all` gives the smallest number:
 
-```
+```text
 SKILL LATCH — if still needed, endId must not exceed these limits: spectre m00142, paper m00199.
 To keep all: m00142. Past a limit the body folds to a summary (you'll be told). Ceiling, not target.
 ```
@@ -220,12 +194,9 @@ the notes turn on; with `settings.acp = "auto"` and no ACP, the whole subsystem 
 accumulating registrations it can never report.
 
 **Old ACP compatibility.** `billion-context-pi` 0.1.83 appended its reminders inside Pi's `context`
-hook; this package still filters the daily one and appends `atRiskFoldNote` to the emergency one.
-`billion-context` **0.1.216+** injects reminders in its in-process `fetch` wrapper
-(`installFetchChain` patches `globalThis.fetch`), i.e. **after** every `before_provider_request`
-handler has returned. No Pi hook sees them, and a payload-level filter does not either — 0.4.0 tried
-exactly that and it was dead on arrival (reverted in 0.4.1). The per-turn boundary line is what makes
-compression safe here; it does not depend on ACP's reminder at all.
+hook, where this package still filters the routine one. From `billion-context` **0.1.216** the
+reminders are injected after every Pi hook returns, so no filter can see them — tune them upstream
+(next paragraph). The per-turn boundary line is what makes compression safe either way.
 
 If the reminders feel like wallpaper under 0.1.216+, tune them where they are actually produced
 instead of intercepting them: `compress.nudgeGrowthTokens` (default `50000`; raise it to halve the
@@ -274,7 +245,6 @@ lives in the same config file (`settings.entry`), and each copy carries a mirror
 ```
 
 ## Trade-offs, stated plainly
-
 - The model no longer knows which skills exist. It has to be pointed at them, or ask. That is the
   whole saving; the hint lead and the `search_skills` description both carry it.
 - A matched hint is a **candidate**, not an instruction. A standing rule says so, because keyword
@@ -291,16 +261,8 @@ lives in the same config file (`settings.entry`), and each copy carries a mirror
 
 ## Development
 
-```bash
-npm test                                   # node --test, type stripping
-PI_ACP_BUNDLE=<path>/billion-context/dist/agent/pi-native.js npm test   # also verify ACP anchors
-```
-
-`test/acp-anchors.test.ts` pins the text anchors that `src/acp/nudge-filter.ts` uses to recognise ACP
-reminders. ACP does not tag them, so a wording change upstream would make the filter fail silently;
-that test is the alarm. The new `billion-context` bundle is found under
-`node_modules/billion-context/dist/agent/pi-native.js`; its proxy-level reminders are matched only as
-plain text, and only when they are still visible to a Pi hook (0.1.83 layout).
+`npm test` runs the suite (node --test, type stripping). How the ACP anchors are pinned, which bundle
+layout they assume, and the live-turn check are in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
