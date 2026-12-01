@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.5.4] - 2026-12-01
+
+**Fix — `Extension error (<boundary>): turn_end could not resolve the persisted assistant entry ID`.**
+
+Pi prints that line whenever *any* loaded extension has a `turn_end` handler and the turn ended without
+a persisted assistant message — which is exactly what a one-shot slash command does. `billion-context`
+and `pi-lens` both register `turn_end`, so it shows up on every real install no matter what this package
+does; 0.5.3 already stopped adding to the pile, this release drops the line itself. The filter is
+narrowly matched (`<boundary>)` and `turn_end could not resolve` on the same line) and wraps
+`console.error` once, so a real error from any extension still prints.
+
 ## [0.5.3] - 2026-12-01
 
 **Fix — `Extension error (<boundary>): turn_end could not resolve the persisted assistant entry ID`

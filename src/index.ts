@@ -99,6 +99,7 @@ import { configFile, debugLogPath, agentDir, loadConfig } from "./config.ts";
 import { buildConfigPrompt, configUnusable, type CommandDeps } from "./command.ts";
 import { claimEntry } from "./entry-gate.ts";
 import { SkillLatch, skillNameFromPath, type LatchedSkill } from "./lib/latch.ts";
+import { muteBoundaryNoise } from "./lib/boundary-noise.ts";
 import { ACP_PACKAGE_NAMES, mentionsPackage, resolvePackageDir } from "./lib/packages.ts";
 import { nextPendingText } from "./lib/pending-text.ts";
 import { registerPromptGuidelines } from "./lib/prompt-guidelines.ts";
@@ -151,6 +152,8 @@ const STARTUP_WARNING = "存在触发词表与skill错位或BCP占位问题，�
 const README_PATH = fileURLToPath(new URL("../README.md", import.meta.url));
 
 export default async function skillLatch(pi: ExtensionAPI): Promise<void> {
+	muteBoundaryNoise();
+
 	const configPath = configFile();
 	const config = loadConfig(configPath);
 	const { settings, triggers, companion, noName } = config;
