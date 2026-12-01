@@ -99,6 +99,7 @@ import { configFile, debugLogPath, agentDir, loadConfig } from "./config.ts";
 import { buildConfigPrompt, configUnusable, type CommandDeps } from "./command.ts";
 import { claimEntry } from "./entry-gate.ts";
 import { SkillLatch, skillNameFromPath, type LatchedSkill } from "./lib/latch.ts";
+import { mentionsPackage } from "./lib/packages.ts";
 import { nextPendingText } from "./lib/pending-text.ts";
 import { registerPromptGuidelines } from "./lib/prompt-guidelines.ts";
 import { searchToolSpec } from "./lib/search-tool.ts";
@@ -201,7 +202,8 @@ export default async function skillLatch(pi: ExtensionAPI): Promise<void> {
 		hasUserConfig: () => existsSync(configPath),
 		readmePath: README_PATH,
 	};
-	/** bcp 在不在：`settings.json` 里写了 `billion-context`，且那份目录真的存在。
+	/** bcp 在不在：`settings.json` 的 `packages` 里有一条真叫 `billion-context` 的条目，且那份目录存在。
+	 *  按路径段比名称（`mentionsPackage`）：`includes` 会把 `my-billion-context-fork` 也算上。
 	 *  只读清单而不问 `pi.getSettings()`：子代理与测试用假 API 里都不一定有。 */
 	function bcpState(): "ok" | "missing" | "broken" {
 		let packages: unknown;
@@ -211,7 +213,7 @@ export default async function skillLatch(pi: ExtensionAPI): Promise<void> {
 			return "missing";
 		}
 		const entry = Array.isArray(packages)
-			? packages.find((item) => typeof item === "string" && item.includes("billion-context"))
+			? packages.find((item) => typeof item === "string" && mentionsPackage(item, "billion-context"))
 			: undefined;
 		if (typeof entry !== "string") return "missing";
 		return existsSync(join(agentDir(), entry)) ? "ok" : "broken";

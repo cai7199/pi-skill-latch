@@ -4,8 +4,9 @@
  * ## 为什么必须区分来源
  * `input` 事件带 `source`（`interactive` / `rpc` / `extension`，见 pi 的 `InputSource`）。
  * 前两种是人开口：TUI 敲的、SDK 或 RPC 喂进来的。`extension` 是**别的扩展替人写的话**，
- * 最典型的是 ACP 的限流重试踢一脚（`billion-context-pi/dist/index.js:24455`
- * `pi.sendUserMessage(THROTTLE_KICK_TEXT)`，`source` 由 `agent-session.js:2038` 盖成 `extension`）。
+ * 最典型的是 ACP 的限流重试踢一脚（`billion-context-pi` 的 `dist/index.js` 里调
+ * `pi.sendUserMessage(THROTTLE_KICK_TEXT)`，`source` 由 `agent-session.js` 盖成 `extension`）。
+ * 不写行号：那个包一升级就指到别处去。
  *
  * ## 不区分的后果
  * 白板只有一个格子，后写的盖掉先写的。用户说了「跑个仿真」，中途限流重试把白板换成那段英文，
