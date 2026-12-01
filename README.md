@@ -14,7 +14,7 @@ pi install git:github.com/cai7199/pi-skill-latch
 
 Restart pi afterwards — extensions are not hot-reloaded. `pi list` should then show
 `git:github.com/cai7199/pi-skill-latch` resolved to a directory under
-`<agentDir>/git/github.com/cai7199/`.
+`<agentDir>\git\github.com\cai7199\`.
 
 | | |
 |---|---|
@@ -24,15 +24,15 @@ Restart pi afterwards — extensions are not hot-reloaded. `pi list` should then
 | uninstall | `pi remove git:github.com/cai7199/pi-skill-latch` |
 
 Optional, but this is what makes the keyword hints fire: copy `skill-suggest.example.json` to
-`<agentDir>/skill-latch.json` and put your own words there (`agentDir` is `PI_CODING_AGENT_DIR`, or
-`~/.pi/agent`). Without it `<skill-hint>` stays quiet and `search_skills` still works.
+`<agentDir>\skill-latch.json` and put your own words there (`agentDir` is `PI_CODING_AGENT_DIR`, or
+`~\.pi\agent`). Without it `<skill-hint>` stays quiet and `search_skills` still works.
 
 ### If you are an agent reading this
 
 1. Run `pi install git:github.com/cai7199/pi-skill-latch`.
 2. Ask the user to restart pi; the extension does not hot-reload.
-3. Verify with `pi list` — the entry must resolve to a directory under `<agentDir>/git/github.com/cai7199/`.
-4. Leave `<agentDir>/settings.json` alone; `pi install` already wrote it. Ask the user for their own
+3. Verify with `pi list` — the entry must resolve to a directory under `<agentDir>\git\github.com\cai7199\`.
+4. Leave `<agentDir>\settings.json` alone; `pi install` already wrote it. Ask the user for their own
    trigger words instead of inventing keywords.
 
 ## Compatibility
@@ -91,11 +91,14 @@ never printed.
 
 ## Configure
 
-Read once at startup from `<agentDir>/skill-latch.json` — `agentDir` is `PI_CODING_AGENT_DIR`, or
-`~/.pi/agent` when unset. Override the path with `SKILL_LATCH_CONFIG` (the older
+Read once at startup from `<agentDir>\skill-latch.json` — `agentDir` is `PI_CODING_AGENT_DIR`, or
+`~\.pi\agent` when unset. Override the path with `SKILL_LATCH_CONFIG` (the older
 `SKILL_LATCH_SUGGEST_CONFIG` still works).
 
 ```bash
+# Windows
+copy skill-suggest.example.json "<agentDir>\skill-latch.json"
+# macOS / Linux
 cp skill-suggest.example.json "<agentDir>/skill-latch.json"
 ```
 
@@ -128,7 +131,7 @@ Warning: 存在触发词表与skill错位或BCP占位问题，请执行/skill-la
   ACP nothing folds, so the boundary notes are idle — ignore that half if you only want on-demand
   loading.
 
-The root of the file is a **word list**: skill name → trigger words. Three reserved keys carry the
+The root of the file is a **word list**: skill name → trigger words. Four reserved keys carry the
 rest (`settings`, `presets`, `companion`, `noname`); their values are objects, so they never collide
 with a skill name.
 
@@ -160,7 +163,7 @@ with a skill name.
 | `settings.nativeSkillList` | `true` keeps Pi's native `<available_skills>` list. Escape hatch when a skill stops being used. |
 | `settings.searchTool` | `false` skips registering `search_skills`. |
 | `settings.hints` | `false` disables `<skill-hint>` injection (and its one standing rule). Compression boundary notes still run. |
-| `settings.debug` | `true` writes `<agentDir>/skill-latch-debug.log` every turn: message index, ref, tool call id, text head. |
+| `settings.debug` | `true` writes `<agentDir>\skill-latch-debug.log` every turn: message index, ref, tool call id, text head. |
 | `<skill-name>` | Trigger words for that skill. ASCII words match on word boundaries; a trailing `*` widens the right edge (`guideline*`). `[]` mutes the skill. |
 | `presets` | Named word fragments; reference them as `"@name"` from a word list or a companion condition. Expanded once, one level deep. |
 | `companion` | Skill → companion skills to name together when the source is named. Array form is unconditional; object form (`{ "office-docx": ["@doc-work"] }`) only fires when one of those words matched this turn. |
@@ -180,7 +183,7 @@ an entry still work: their name acts as the trigger word when it is at least 5 c
 ### Check what is reachable
 
 ```bash
-node bin/audit-triggers.ts            # scans <agentDir>/skills, .pi/skills, .agents/skills
+node bin/audit-triggers.ts            # scans <agentDir>\skills, .pi\skills, .agents\skills
 node bin/audit-triggers.ts --root <dir>... --config <path> --strict
 ```
 
