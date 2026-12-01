@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.0] - 2026-12-02
+
+**Config can live in your own package.** `skill-latch.json` at the root of any package you load by
+path in `settings.json` now wins over `<agentDir>\skill-latch.json`. Hosted packages (`npm:` / `git:`)
+are skipped on purpose: `pi update --extensions` resets them to `HEAD`, so a config kept there would
+disappear on the next upgrade. `SKILL_LATCH_CONFIG` still beats both. When several path-mounted
+packages carry the file, the first one in `packages` wins — no merging, no guessing.
+
 ## [0.5.4] - 2026-12-01
 
 **Fix — `Extension error (<boundary>): turn_end could not resolve the persisted assistant entry ID`.**

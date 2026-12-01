@@ -101,6 +101,7 @@ import { claimEntry } from "./entry-gate.ts";
 import { SkillLatch, skillNameFromPath, type LatchedSkill } from "./lib/latch.ts";
 import { muteBoundaryNoise } from "./lib/boundary-noise.ts";
 import { ACP_PACKAGE_NAMES, mentionsPackage, resolvePackageDir } from "./lib/packages.ts";
+import { localPackageRoots } from "./lib/package-roots.ts";
 import { nextPendingText } from "./lib/pending-text.ts";
 import { registerPromptGuidelines } from "./lib/prompt-guidelines.ts";
 import { searchToolSpec } from "./lib/search-tool.ts";
@@ -154,7 +155,7 @@ const README_PATH = fileURLToPath(new URL("../README.md", import.meta.url));
 export default async function skillLatch(pi: ExtensionAPI): Promise<void> {
 	muteBoundaryNoise();
 
-	const configPath = configFile();
+	const configPath = configFile(process.env, localPackageRoots(readPackages(), agentDir()));
 	const config = loadConfig(configPath);
 	const { settings, triggers, companion, noName } = config;
 
@@ -213,6 +214,16 @@ export default async function skillLatch(pi: ExtensionAPI): Promise<void> {
 		hasUserConfig: () => existsSync(configPath),
 		readmePath: README_PATH,
 	};
+	/** `settings.json` 的 `packages`：读不到就当没有（子代理与假 API 里不一定有文件）。 */
+	function readPackages(): unknown[] {
+		try {
+			const raw = JSON.parse(readFileSync(join(agentDir(), "settings.json"), "utf8")) as { packages?: unknown };
+			return Array.isArray(raw.packages) ? raw.packages : [];
+		} catch {
+			return [];
+		}
+	}
+
 	/** bcp 在不在：`settings.json` 的 `packages` 里有一条指向 ACP 的条目（新名 `billion-context`
 	 *  或旧名 `billion-context-pi`），且那份目录存在。按路径段比名称（`mentionsPackage`）：
 	 *  `includes` 会把 `my-billion-context-fork` 也算上。

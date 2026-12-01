@@ -50,8 +50,9 @@ already wrote it.
 ## Configuration
 
 Read once at startup from `<agentDir>\skill-latch.json` (`agentDir` is `PI_CODING_AGENT_DIR`, or
-`~\.pi\agent`). `SKILL_LATCH_CONFIG` overrides the path; the older `SKILL_LATCH_SUGGEST_CONFIG`
-still works.
+`~\.pi\agent`), or from `skill-latch.json` at the root of any package you load **by path** in
+`settings.json` (hosted packages are rewritten on upgrade, so a config inside them would not survive).
+`SKILL_LATCH_CONFIG` overrides the path; the older `SKILL_LATCH_SUGGEST_CONFIG` still works.
 
 ```bash
 copy skill-suggest.example.json "%USERPROFILE%\.pi\agent\skill-latch.json"   # Windows

@@ -6,6 +6,11 @@
  * 常常只读。词表是用户的东西，必须和安装位置解耦。默认读 `<agentDir>/skill-latch.json`，
  * `agentDir` 的取法与 pi 一致（`PI_CODING_AGENT_DIR`，缺省 `~/.pi/agent`）。
  *
+ * ## 但配置可以跟着「用户自己的包」走
+ * `settings.json` 的 `packages` 里按 **路径** 挂载的包不会被 pi 改写（`npm:` / `git:` 会被
+ * `pi update --extensions` 硬切回 `HEAD`，写在那儿等于等它消失）。那些包根下的
+ * `skill-latch.json` 优先级高于 agent 目录——配置跟着包走，换机器时一并带走。
+ *
  * ## 开关为什么放在保留键 `settings` 里
  * 根表的键默认就是「技能名 → 触发词」，开关放在根上会和技能名抢键（一个叫 `acp` 的技能
  * 会被开关吃掉，或者反过来）。`settings` 的值是对象，而 `normalizeTriggers` 只认数组值、
@@ -16,6 +21,7 @@
  * `SKILL_LATCH_NATIVE_SKILL_LIST=1`（保留原生清单）、`SKILL_LATCH_DEBUG=1`（写定位日志）。
  * 旧配置与临时排查不该因为改名而失效。新名字 `SKILL_LATCH_CONFIG` 同时认。
  */
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -64,11 +70,27 @@ export function agentDir(env: Env = process.env): string {
 	return dir && dir.length > 0 ? dir : join(homedir(), ".pi", "agent");
 }
 
-/** 配置文件路径：env 覆盖优先，缺省 `<agentDir>/skill-latch.json`。 */
-export function configFile(env: Env = process.env): string {
+/** 配置文件路径：env 覆盖优先，其次用户自己包里那份，缺省 `<agentDir>/skill-latch.json`。
+ *
+ * `packageRoots` 由调用方从 `settings.json` 的 `packages` 算好（见 `lib/package-roots.ts`）：
+ * 只该传按路径装载的包——`npm:` / `git:` 那些归 pi 管，升级时会被硬切回 `HEAD`。
+ */
+export function configFile(
+	env: Env = process.env,
+	packageRoots: readonly string[] = [],
+	exists: (file: string) => boolean = existsSync,
+): string {
 	const override = env.SKILL_LATCH_CONFIG || env.SKILL_LATCH_SUGGEST_CONFIG;
-	return override && override.length > 0 ? override : join(agentDir(env), "skill-latch.json");
+	if (override && override.length > 0) return override;
+	for (const root of packageRoots) {
+		const inPackage = join(root, PACKAGE_CONFIG_NAME);
+		if (exists(inPackage)) return inPackage;
+	}
+	return join(agentDir(env), PACKAGE_CONFIG_NAME);
 }
+
+/** 配置文件名：agent 目录与用户自己的包里同名，搬进去就是 cp。 */
+export const PACKAGE_CONFIG_NAME = "skill-latch.json";
 
 /** 诊断日志路径：跟着 agent 目录走，不写进包目录（包可能只读，升级时也会被替换）。 */
 export function debugLogPath(env: Env = process.env): string {
