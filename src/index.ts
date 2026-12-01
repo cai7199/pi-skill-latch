@@ -438,11 +438,13 @@ export default async function skillLatch(pi: ExtensionAPI): Promise<void> {
 		// 没有新命中也没有结转的，这一轮就不注入：空的 `<skill-hint>` 比没有更吵。
 		if (suggestions.length === 0 && carried.length === 0) {
 			unread = [];
+			unwantTurnEnd();
 			return boundary ? { messages: [...event.messages, noteMessage(boundary)] } : undefined;
 		}
 		// 发出去就消费掉：结转只给一次（见 `carryNote`），重复提到会变成墙纸。
 		unread = [];
 		offered = suggestions;
+		wantTurnEnd();
 		const text = buildHintText([...suggestions, ...carried], latchedNames, carried.map((entry) => entry.name));
 		if (!text && !boundary) return;
 		const combined = [text, boundary].filter(Boolean).join("\n\n");
@@ -458,16 +460,29 @@ export default async function skillLatch(pi: ExtensionAPI): Promise<void> {
 		unread = offered.filter((entry) => !latchedNow.has(entry.name.toLowerCase()));
 		offered = [];
 		pendingText = "";
+		unwantTurnEnd();
+	};
+
+	// `turn_end` 只在真有东西要结算时才挂着。pi 在「回合结束、但这回合没有落盘的助手消息」时
+	// 会打一行 `Extension error (<boundary>)`，**只要有扩展注册了 `turn_end`** 就报——斜杠命令的
+	// 一次性模式（`pi -p "/skill-latch"`）正是这种情况：命令插一条用户消息就收工，没有助手回复。
+	// 空挂着等于替 pi 制造告警，所以按需挂、结算完就摘。
+	let stopTurnEnd: (() => void) | undefined;
+	const wantTurnEnd = (): void => {
+		if (stopTurnEnd !== undefined) return;
+		stopTurnEnd = pi.on("turn_end", (event) => {
+			if (event.outcome !== "completed") return;
+			settleRound();
+		});
+	};
+	const unwantTurnEnd = (): void => {
+		if (stopTurnEnd === undefined || unread.length > 0 || offered.length > 0) return;
+		if (typeof stopTurnEnd === "function") stopTurnEnd();
+		stopTurnEnd = undefined;
 	};
 
 	// turn 边界结算（见文件头）：一次回复 + 它的工具已经落定，模型要不要读已用行为表态。
 	// 未完成的 turn 不清——限流失败也会触发本事件，那时白板还得留给重试。
-	pi.on("turn_end", (event) => {
-		if (event.outcome !== "completed") return;
-		settleRound();
-	});
-
-	// 兜底：被中断（没有 turn）、或结算前异常退出的路径，仍在这里收尾。
 	pi.on("agent_settled", () => settleRound());
 
 	// 常驻规矩：不在钉住期间才出现——规则面在请求前缀里，时隐时现会让前缀缓存整体失效。

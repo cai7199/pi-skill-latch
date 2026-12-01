@@ -35,7 +35,11 @@ class StubPi {
 		const list = this.handlers.get(event) ?? [];
 		list.push(handler);
 		this.handlers.set(event, list);
-		return () => {};
+		return () => {
+			const now = this.handlers.get(event) ?? [];
+			const at = now.indexOf(handler);
+			if (at >= 0) now.splice(at, 1);
+		};
 	}
 
 	registerTool(spec: any): () => void {
@@ -97,6 +101,23 @@ test("命令：第一次 before_agent_start 之前就要拿到技能表（向宿
 	const prompt = pi.sent.at(-1) ?? "";
 	assert.ok(prompt.includes("demo-skill"), "提示词要带上技能名");
 	assert.ok(!prompt.includes("一个技能都没加载到"), "不该对着空表说话");
+});
+
+// pi 在「回合结束、但这回合没有落盘的助手消息」时会打 `Extension error (<boundary>)`，
+// 条件只有一个：**有人注册了 `turn_end`**。所以它得按需挂——没东西要结算就不该挂着。
+test("turn_end 按需挂载：没点名就不挂，点名后才挂", async () => {
+	const { pi, skillPath } = await fixture({});
+	await pi.run("before_agent_start", { systemPromptOptions: systemOptions(skillPath) });
+
+	assert.equal((pi.handlers.get("turn_end") ?? []).length, 0, "开箱不该挂：斜杠命令的回合会因此报错");
+
+	await pi.run("input", { text: "随便聊聊", source: "interactive" });
+	await pi.run("context_with_system", { messages: [{ role: "system", content: "prompt" }] });
+	assert.equal((pi.handlers.get("turn_end") ?? []).length, 0, "零命中也不挂");
+
+	await pi.run("input", { text: "demo-skill 是干什么的", source: "interactive" });
+	await pi.run("context_with_system", { messages: [{ role: "system", content: "prompt" }] });
+	assert.equal((pi.handlers.get("turn_end") ?? []).length, 1, "点名之后才需要结算");
 });
 
 const text = (content: unknown): string => {

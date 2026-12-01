@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.5.3] - 2026-12-01
+
+**Fix — `Extension error (<boundary>): turn_end could not resolve the persisted assistant entry ID`
+in one-shot mode.** Pi reports that line whenever *any* extension has a `turn_end` handler and the
+turn ended without a persisted assistant message — which is exactly what a slash command does under
+`pi -p`: it injects a user message and the run ends, no assistant turn. The handler is now registered
+only while something is actually pending settlement (a skill was named and not yet read) and dropped
+once the slate is clear, so a fresh session — the case a new user hits with `/skill-latch` — registers
+none.
+
 ## [0.5.2] - 2026-12-01
 
 **Fix — the startup check reported a healthy `billion-context` install as broken.** The check joined
