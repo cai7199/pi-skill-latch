@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.6.1] - 2026-12-02
+## [0.6.2] - 2026-12-02
 
 **The startup warning now names the skills that have no trigger words.** It used to fire only when the
 word list could not be trusted (every key orphaned, or the bundled example still in use) — installing a
@@ -8,7 +8,7 @@ new skill and forgetting to describe it produced silence. Now a skill with no cu
 worth one line:
 
 ```
-Warning: skill-latch: 1 个技能还没有触发词（prompt-schema-contract），说一句 /skill-latch
+Warning: skill-latch: 1 个技能还没有触发词（prompt-schema-contract），请执行/skill-latch
 ```
 
 Still one warning at most, still per session.

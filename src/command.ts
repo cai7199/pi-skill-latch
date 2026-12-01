@@ -59,8 +59,8 @@ export function warningLine(missing: readonly string[], broken: boolean): string
 		const listed = missing.slice(0, MAX_LISTED).join("、") + (missing.length > MAX_LISTED ? " 等" : "");
 		parts.push(`${missing.length} 个技能还没有触发词（${listed}）`);
 	}
-	if (broken) parts.push("触发词表与技能错位或 BCP 占位有问题");
-	return `skill-latch: ${parts.join("；")}，说一句 /skill-latch`;
+	if (broken) parts.push("存在触发词表与skill错位或BCP占位问题");
+	return `skill-latch: ${parts.join("；")}，请执行/skill-latch`;
 }
 
 /** 展示用路径：统一成当前平台的分隔符。

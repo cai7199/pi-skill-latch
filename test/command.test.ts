@@ -137,15 +137,15 @@ test("warningLine：先点名没配触发词的技能，再说错位，健康时
 	assert.equal(warningLine([], false), undefined);
 	assert.equal(
 		warningLine(["prompt-schema-contract"], false),
-		"skill-latch: 1 个技能还没有触发词（prompt-schema-contract），说一句 /skill-latch",
+		"skill-latch: 1 个技能还没有触发词（prompt-schema-contract），请执行/skill-latch",
 	);
 	assert.equal(
 		warningLine(["a", "b"], true),
-		"skill-latch: 2 个技能还没有触发词（a、b）；触发词表与技能错位或 BCP 占位有问题，说一句 /skill-latch",
+		"skill-latch: 2 个技能还没有触发词（a、b）；存在触发词表与skill错位或BCP占位问题，请执行/skill-latch",
 	);
 	assert.equal(
 		warningLine([], true),
-		"skill-latch: 触发词表与技能错位或 BCP 占位有问题，说一句 /skill-latch",
+		"skill-latch: 存在触发词表与skill错位或BCP占位问题，请执行/skill-latch",
 	);
 	const many = Array.from({ length: 30 }, (_, index) => `s${index}`);
 	assert.match(warningLine(many, false) ?? "", /^skill-latch: 30 个技能还没有触发词（s0、.* 等）/);
