@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+### Added
+
+- `/skill-latch` — one command, no arguments. It hands the trigger-table setup to the model: read the
+  config and the README section, ask how the user refers to each skill, write the entries, tell the
+  user to `/reload`. The judgements (“we call it 跑仿真”) do not fit a flag parser, so there is none.
+  Nothing runs while the table is configured — no tool, no injection, no standing rule.
+- Startup check, once per session: the word list matching no installed skill, and a missing or broken
+  `billion-context` install (without ACP nothing folds, so boundary notes are idle). Both messages
+  point at `/skill-latch`.
+
+### Changed
+
+- Version 0.5.0.
+
 ## [0.4.1] - 2026-11-29
 
 **Reverted: the 0.4.0 provider-layer nudge filter.** Its premise was wrong. `billion-context` 0.1.216+

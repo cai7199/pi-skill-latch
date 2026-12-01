@@ -85,15 +85,17 @@
  * 不会越堆越多。
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 import { boundaryNotice } from "./acp/boundary-note.ts";
 import { appendNudgeNote, dropRoutineNudges, isAcpEmergencyMessage, isAcpNudgeMessage } from "./acp/nudge-filter.ts";
 import { AcpPresence } from "./acp/presence.ts";
 import { acpRefOf, messageTextOf } from "./acp/ref-scan.ts";
 import { atRiskFoldNote, foldedBodyNote } from "./acp/reread-note.ts";
-import { configFile, debugLogPath, loadConfig } from "./config.ts";
+import { configFile, debugLogPath, agentDir, loadConfig } from "./config.ts";import { buildConfigPrompt, configUnusable, type CommandDeps } from "./command.ts";
 import { claimEntry } from "./entry-gate.ts";
 import { SkillLatch, skillNameFromPath, type LatchedSkill } from "./lib/latch.ts";
 import { nextPendingText } from "./lib/pending-text.ts";
@@ -137,8 +139,12 @@ function debugDump(path: string, messages: readonly unknown[], entries: readonly
 	}
 }
 
+/** 用户向文档：README 的 Configure 一节（`/skill-latch` 交给模型读的就是这份）。 */
+const README_PATH = fileURLToPath(new URL("../README.md", import.meta.url));
+
 export default async function skillLatch(pi: ExtensionAPI): Promise<void> {
-	const config = loadConfig(configFile());
+	const configPath = configFile();
+	const config = loadConfig(configPath);
 	const { settings, triggers, companion, noName } = config;
 
 	// 互斥闸（见 src/entry-gate.ts）：同一台机器上可能还装着一份本机特化实现，两边不能同时接线
@@ -173,6 +179,70 @@ export default async function skillLatch(pi: ExtensionAPI): Promise<void> {
 	// 技能清单只在 `before_agent_start` 给得到（`context_with_system` 的 event 里没有）。
 	// 同一份数据供给两条通道：`<skill-hint>` 的候选与 `search_skills` 的检索，不两边各存一份。
 	let skills: SkillRef[] = [];
+
+	// 启动体检每会话一次：「表没配好」是状态不是事件，每轮报就成墙纸。
+	let configChecked = false;
+	// 体检要发通知，但 `before_agent_start` 的 event 里没有 ctx——`session_start` 存一份。
+	let hostCtx: ExtensionContext | undefined;
+
+	const deps: CommandDeps = {
+		skills: () => skills,
+		triggers: () => triggers,
+		noName: () => noName,
+		configPath: () => configPath,
+		readmePath: README_PATH,
+	};
+	/** bcp 在不在：`settings.json` 里写了 `billion-context`，且那份目录真的存在。
+	 *  只读清单而不问 `pi.getSettings()`：子代理与测试用假 API 里都不一定有。 */
+	function bcpState(): "ok" | "missing" | "broken" {
+		let packages: unknown;
+		try {
+			packages = (JSON.parse(readFileSync(join(agentDir(), "settings.json"), "utf8")) as { packages?: unknown }).packages;
+		} catch {
+			return "missing";
+		}
+		const entry = Array.isArray(packages)
+			? packages.find((item) => typeof item === "string" && item.includes("billion-context"))
+			: undefined;
+		if (typeof entry !== "string") return "missing";
+		return existsSync(join(agentDir(), entry)) ? "ok" : "broken";
+	}
+
+	/**
+	 * 启动体检：只在**用户还没把词表配好**时报一次（每会话一次）。两件检查：
+	 *
+	 *  1. 有没有技能还没配词——原生的 `<available_skills>` 已被本扩展摘掉，没词的技能
+	 *     要么只剩「名字兜底」，要么根本够不着；
+	 *  2. bcp（billion-context）在不在——它才是这个扩展存在的理由（技能正文被折叠后能找回来），
+	 *     没装或装坏了，「钉住 / 找回」这一整条主线就是空转。
+	 *
+	 * 两件都会告诉用户「说 /skill-latch 让模型帮你配」。配好之后这里完全沉默。
+	 */
+	function checkConfigOnce(): void {
+		if (configChecked) return;
+		configChecked = true;
+		if (skills.length === 0) return;
+		const notify = (text: string) => {
+			hostCtx?.ui?.notify?.(text, "warning");
+		};
+		if (configUnusable(deps, existsSync(configPath))) {
+			notify("skill-latch: 触发词表与已装技能对不上，<skill-hint> 不会触发。说一句 /skill-latch，让模型读现场、问你怎么叫这些事，然后写配置。");
+			return;
+		}
+		const bcp = bcpState();
+		if (bcp !== "ok") {
+			notify(
+				bcp === "missing"
+					? "skill-latch: 没检测到 billion-context（bcp）——技能不会被折叠，钉住与找回这条主线用不上。只想按需加载的话可以忽略这条。"
+					: "skill-latch: settings 里写了 billion-context 但目录不在（升级/搬树后没装回来？）。技能不会被折叠，本扩展只剩按需加载。",
+			);
+		}
+	}
+
+	pi.on("session_start", (_event, ctx) => {
+		hostCtx = ctx;
+		configChecked = false;
+	});
 
 	// ── ACP 在场探测 ───────────────────────────────────────────────────────────
 	// 必须在别的处理器之前完成：`tool_call` 里要用探测结论决定钉不钉。`context_with_system`
@@ -328,6 +398,8 @@ export default async function skillLatch(pi: ExtensionAPI): Promise<void> {
 			.map(({ name, description, filePath }) => ({ name, description, filePath }));
 		// 摘掉原生清单（见文件头）：一个技能都没装时摘不摘都是空表，但也不该去动别人的字段。
 		if (event.systemPromptOptions && !settings.nativeSkillList) event.systemPromptOptions.skills = [];
+		// 清单到手才能判「词表配没配好」——体检挂在这里，每会话一次。
+		checkConfigOnce();
 	});
 
 	pi.on("context_with_system", (event) => {
@@ -400,4 +472,14 @@ export default async function skillLatch(pi: ExtensionAPI): Promise<void> {
 	if (settings.hints) registerPromptGuidelines(pi, "skill-latch", [HINT_CANDIDATE_GUIDELINE]);
 
 	if (settings.searchTool) pi.registerTool(searchToolSpec(() => skills, () => triggers));
+
+	// 装完不配，按需通道就是哑的——命令是用户唯一能主动开口的地方。
+	// 它不接参数，只发一段提示词：配置是判断不是表单（`add writing 论文` 那种语法没人会背）。
+	// 可选能力：宿主旧版本或测试用假 API 没有这两个方法时，整个扩展不该因此崩掉。
+	pi.registerCommand?.("skill-latch", {
+		description: "Hand the trigger-table setup to the model (it reads the config, asks you, writes it)",
+		handler: async () => {
+			pi.sendUserMessage?.(buildConfigPrompt(deps));
+		},
+	});
 }

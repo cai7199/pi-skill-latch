@@ -99,6 +99,28 @@ Read once at startup from `<agentDir>/skill-latch.json` — `agentDir` is `PI_CO
 cp skill-suggest.example.json "<agentDir>/skill-latch.json"
 ```
 
+### Let the agent write it
+
+`/skill-latch` hands the job to the model: it reads the config file and this section, asks how you
+actually refer to each skill (“跑个仿真”, not “simulation”), then writes the entries and tells you to
+`/reload`. It is **one** command with no arguments — the choices involved are judgements, not flags.
+
+Nothing runs while the table is configured: the command is the only surface, so the model stays
+unaware of this extension until you ask.
+
+Configuration stays out of the package: the file lives in `<agentDir>`, never in the repo, so
+`pi update --extensions` cannot overwrite it and a fresh install starts from the example rather than
+from someone else's word list.
+
+Two things get reported at startup, once per session, and only when something is wrong:
+
+- the word list matches no installed skill (the native `<available_skills>` list is hidden, so a
+  mismatched table means hints never fire);
+- `billion-context` (ACP) is missing, or listed in `settings.json` with its directory gone. Without
+  ACP nothing folds, so the boundary notes are idle — ignore this if you only want on-demand loading.
+
+Both messages point at `/skill-latch`.
+
 The root of the file is a **word list**: skill name → trigger words. Three reserved keys carry the
 rest (`settings`, `presets`, `companion`, `noname`); their values are objects, so they never collide
 with a skill name.
