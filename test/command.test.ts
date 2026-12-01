@@ -20,39 +20,56 @@ function deps(overrides: Partial<CommandDeps> = {}): CommandDeps {
 		triggers: () => ({ writing: ["论文"], "office-docx": ["docx"] }),
 		noName: () => new Set<string>(),
 		configPath: () => "/user/skill-latch.json",
+		hasUserConfig: () => false,
 		readmePath: "/pkg/README.md",
 		...overrides,
 	};
 }
 
-test("提示词带生效路径、写法说明与已装技能清单", () => {
+test("没配置 → 初始化任务：规则文档、技能清单与写入路径", () => {
 	const text = buildConfigPrompt(deps());
-	assert.match(text, /配置文件：\/user\/skill-latch\.json（写法说明：\/pkg\/README\.md）/);
-	assert.match(text, /已装技能 2 个：office-docx、writing/);
+	assert.match(text, /初始化任务/);
+	assert.match(text, /读配置规则：\/pkg\/README\.md/);
+	assert.match(text, /已装技能 2 个：office-docx\(1\) · writing\(1\)/);
+	assert.match(text, /3\. 我确认后写进：\/user\/skill-latch\.json/);
 	assert.match(text, /\/reload/);
 });
 
-test("提示词教模型分「初始化」与「调整」两种活，并要求先问用户", () => {
-	const text = buildConfigPrompt(deps());
-	assert.match(text, /初始化/);
-	assert.match(text, /调整/);
-	assert.match(text, /问我想做什么，别自己定方向/);
+test("两种任务都先查 bcp 注册顺序，且必须排在其前面", () => {
+	for (const hasUserConfig of [false, true]) {
+		const text = buildConfigPrompt(deps({ hasUserConfig: () => hasUserConfig }));
+		assert.match(text, /billion-context/);
+		assert.match(text, /本包必须排在它\*\*之前\*\*，否则 skill-latch 失效/);
+	}
+});
+
+test("有配置 → 修复/调整任务：现场、状态与「本次修复完成」", () => {
+	const text = buildConfigPrompt(deps({ hasUserConfig: () => true }));
+	assert.match(text, /修复\/调整任务/);
+	assert.match(text, /配置文件：\/user\/skill-latch\.json/);
+	assert.match(text, /规则文档：\/pkg\/README\.md/);
+	assert.match(text, /状态：全部已配。/);
+	assert.match(text, /本次修复完成/);
+	assert.match(text, /问我这次想调整哪块/);
 });
 
 test("没配词的技能被点名", () => {
 	const text = buildConfigPrompt(
 		deps({
+			hasUserConfig: () => true,
 			skills: () => [skill("writing"), skill("verilog-lint")],
 			triggers: () => ({ writing: ["论文"] }),
 		}),
 	);
-	assert.match(text, /还有 1 个没配触发词——verilog-lint/);
+	assert.match(text, /还有 1 个没配——verilog-lint/);
 });
 
-test("全部配好时明确说已就绪，不再列缺口", () => {
-	const text = buildConfigPrompt(deps());
-	assert.doesNotMatch(text, /没配触发词/);
-	assert.match(text, /每个技能都已经有触发词了/);
+test("静音的技能标出来，不算缺口", () => {
+	const text = buildConfigPrompt(
+		deps({ hasUserConfig: () => true, skills: () => [skill("writing"), skill("paper")], triggers: () => ({ writing: ["论文"], paper: [] }) }),
+	);
+	assert.match(text, /paper\(静音\) · writing\(1\)/);
+	assert.match(text, /状态：全部已配。/);
 });
 
 test("一个技能都没加载时不编造清单", () => {

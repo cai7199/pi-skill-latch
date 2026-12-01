@@ -95,7 +95,8 @@ import { appendNudgeNote, dropRoutineNudges, isAcpEmergencyMessage, isAcpNudgeMe
 import { AcpPresence } from "./acp/presence.ts";
 import { acpRefOf, messageTextOf } from "./acp/ref-scan.ts";
 import { atRiskFoldNote, foldedBodyNote } from "./acp/reread-note.ts";
-import { configFile, debugLogPath, agentDir, loadConfig } from "./config.ts";import { buildConfigPrompt, configUnusable, type CommandDeps } from "./command.ts";
+import { configFile, debugLogPath, agentDir, loadConfig } from "./config.ts";
+import { buildConfigPrompt, configUnusable, type CommandDeps } from "./command.ts";
 import { claimEntry } from "./entry-gate.ts";
 import { SkillLatch, skillNameFromPath, type LatchedSkill } from "./lib/latch.ts";
 import { nextPendingText } from "./lib/pending-text.ts";
@@ -196,6 +197,8 @@ export default async function skillLatch(pi: ExtensionAPI): Promise<void> {
 		triggers: () => triggers,
 		noName: () => noName,
 		configPath: () => configPath,
+		// 配置文件存在就是用户自己写过（`configFile()` 只指向用户可写的位置）。
+		hasUserConfig: () => existsSync(configPath),
 		readmePath: README_PATH,
 	};
 	/** bcp 在不在：`settings.json` 里写了 `billion-context`，且那份目录真的存在。

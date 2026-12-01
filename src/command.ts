@@ -24,6 +24,8 @@ export interface CommandDeps {
 	noName: () => ReadonlySet<string>;
 	/** 生效的配置文件路径（`configFile()`）。 */
 	configPath: () => string;
+	/** 用户自己那份配置在不在（在 → 调整任务，不在 → 初始化任务）。 */
+	hasUserConfig: () => boolean;
 	/** 用户向文档：README 的配置一节。 */
 	readmePath: string;
 }
@@ -41,37 +43,61 @@ export function unconfiguredSkills(deps: CommandDeps): string[] {
 	return audits.filter((audit) => audit.tier === "warn" || audit.tier === "error").map((audit) => audit.display);
 }
 
+/** 每个技能后面挂上收了几个词；配成静音（`[]`）的标出来。 */
+function skillLine(installed: string[], triggers: TriggerMap): string {
+	const parts = installed.slice(0, MAX_LISTED).map((name) => {
+		const words = triggers[name];
+		if (words === undefined) return `${name}(0)`;
+		return words.length === 0 ? `${name}(静音)` : `${name}(${words.length})`;
+	});
+	return parts.join(" · ") + (installed.length > MAX_LISTED ? " 等" : "");
+}
+
 /**
  * 给模型的配置提示词：它自己会读文件、问用户、写盘。
  *
- * 只教两件事——**判断这是初始化还是调整**，以及**问用户想做什么**。具体写法在 README 里，
- * 模型写到那一步会去读；提示词里再抄一份只会过期。
+ * 两种任务分开：没配置时是**初始化**（拟表、确认、写入），有配置时是**修复/调整**（先查 bcp
+ * 顺序，再问这次改哪块）。具体写法在 README 里，模型写到那一步会去读；提示词里再抄一份只
+ * 会过期。
  */
 export function buildConfigPrompt(deps: CommandDeps): string {
 	const installed = [...new Set(deps.skills().map(skillName).filter(Boolean))].sort();
-	const missing = unconfiguredSkills(deps);
-
-	const lines = ["帮我整理 skill-latch 的触发词表。先看现场，再问我。", ""];
-	lines.push(`配置文件：${deps.configPath()}（写法说明：${deps.readmePath}）`);
 	if (installed.length === 0) {
-		lines.push("现在一个技能都没加载到——先告诉我这条，别往下编。");
-		return lines.join("\n");
+		return "这是 skill-latch 的配置任务，但现在一个技能都没加载到——先告诉我这条，别往下编。";
 	}
-	lines.push(`已装技能 ${installed.length} 个：${installed.slice(0, MAX_LISTED).join("、")}${installed.length > MAX_LISTED ? " 等" : ""}`);
-	lines.push(
-		missing.length === 0
-			? "状态：每个技能都已经有触发词了。"
-			: `状态：还有 ${missing.length} 个没配触发词——${missing.slice(0, MAX_LISTED).join("、")}${missing.length > MAX_LISTED ? " 等" : ""}`,
-	);
-	lines.push(
+	const missing = unconfiguredSkills(deps);
+	const bcp =
+		"1. 查本机有没有装 billion-context（bcp）这类管理上下文的扩展。装了的话，packages 里本包必须排在它**之前**，否则 skill-latch 失效";
+
+	if (!deps.hasUserConfig()) {
+		return [
+			"这是 skill-latch 的初始化任务。按三步做完再动手：",
+			"",
+			`${bcp}——顺序不对先调整。`,
+			"2. 读配置规则：" + deps.readmePath,
+			"   已装技能 " + installed.length + " 个：" + skillLine(installed, deps.triggers()),
+			"   给每个技能拟触发词（需要联动的配 companion），先告诉我准备怎么配、哪里拿不准，等我确认。",
+			"3. 我确认后写进：" + deps.configPath(),
+			"",
+			"改完提醒我 /reload。",
+		].join("\n");
+	}
+
+	return [
+		"这是 skill-latch 的修复/调整任务。按三步做完再动手：",
 		"",
-		"怎么判断这是哪种活：",
-		"- 没有用户配置、或大部分技能没词 → 这是初始化：读完写法说明，问我“这些事我们平时怎么称呼”，按我的说法建表。",
-		"- 已经有词、只少数缺或想改 → 这是调整：先读现有配置，问我这次想改哪块，别整份重写。",
-		"- 拿不准就问我，别猜。",
-		"然后问我想做什么，别自己定方向。改完告诉我 `/reload` 才生效。",
-	);
-	return lines.join("\n");
+		`${bcp}。`,
+		"2. 现场：",
+		"   配置文件：" + deps.configPath(),
+		"   规则文档：" + deps.readmePath,
+		"   已装技能 " + installed.length + " 个：" + skillLine(installed, deps.triggers()),
+		missing.length === 0
+			? "   状态：全部已配。"
+			: `   状态：还有 ${missing.length} 个没配——${missing.slice(0, MAX_LISTED).join("、")}${missing.length > MAX_LISTED ? " 等" : ""}`,
+		"3. 先查本机的扩展注册顺序：有问题就修好，并告诉我「本次修复完成」；没问题就读配置规则，问我这次想调整哪块，照我说的改。",
+		"",
+		"改完提醒我 /reload。",
+	].join("\n");
 }
 
 /**
