@@ -14,6 +14,8 @@
  * `skills` / `triggers` / `noName` 的当前值注进来。
  */
 
+import { sep } from "node:path";
+
 import { auditSkills, findOrphanTriggerKeys } from "./lib/trigger-audit.ts";
 import { skillDirName, type SkillRef, type TriggerMap } from "./lib/suggest.ts";
 
@@ -41,6 +43,12 @@ function skillName(skill: SkillRef): string {
 export function unconfiguredSkills(deps: CommandDeps): string[] {
 	const audits = auditSkills({ skills: deps.skills(), triggers: deps.triggers(), noName: deps.noName() });
 	return audits.filter((audit) => audit.tier === "warn" || audit.tier === "error").map((audit) => audit.display);
+}
+
+/** 展示用路径：统一成当前平台的分隔符。
+ *  模型要拿这个字符串去 `read`；`E:/a/b` 与 `E:\a\b` 混着出现时，它在后面拼路径容易拼错。 */
+export function displayPath(path: string): string {
+	return sep === "\\" ? path.replace(/\//g, "\\") : path;
 }
 
 /** 每个技能后面挂上收了几个词；配成静音（`[]`）的标出来。 */
@@ -74,10 +82,10 @@ export function buildConfigPrompt(deps: CommandDeps): string {
 			"这是 skill-latch 的初始化任务。按三步做完再动手：",
 			"",
 			`${bcp}——顺序不对先调整。`,
-			"2. 读配置规则：" + deps.readmePath,
+			"2. 读配置规则：" + displayPath(deps.readmePath),
 			"   已装技能 " + installed.length + " 个：" + skillLine(installed, deps.triggers()),
 			"   给每个技能拟触发词（需要联动的配 companion），先告诉我准备怎么配、哪里拿不准，等我确认。",
-			"3. 我确认后写进：" + deps.configPath(),
+			"3. 我确认后写进：" + displayPath(deps.configPath()),
 			"",
 			"改完提醒我 /reload。",
 		].join("\n");
@@ -88,8 +96,8 @@ export function buildConfigPrompt(deps: CommandDeps): string {
 		"",
 		`${bcp}。`,
 		"2. 现场：",
-		"   配置文件：" + deps.configPath(),
-		"   规则文档：" + deps.readmePath,
+		"   配置文件：" + displayPath(deps.configPath()),
+		"   规则文档：" + displayPath(deps.readmePath),
 		"   已装技能 " + installed.length + " 个：" + skillLine(installed, deps.triggers()),
 		missing.length === 0
 			? "   状态：全部已配。"

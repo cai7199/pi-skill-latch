@@ -5,9 +5,10 @@
 // - 没配词的技能必须点名（否则模型不知道该配谁，只能猜）；
 // - 一个技能都没加载时不能编造清单（说"没加载到"比给一份幻觉表安全）。
 import assert from "node:assert/strict";
+import { sep } from "node:path";
 import { test } from "node:test";
 
-import { buildConfigPrompt, configUnusable, unconfiguredSkills, type CommandDeps } from "../src/command.ts";
+import { buildConfigPrompt, configUnusable, displayPath, unconfiguredSkills, type CommandDeps } from "../src/command.ts";
 import type { SkillRef } from "../src/lib/suggest.ts";
 
 function skill(name: string, dir = name): SkillRef {
@@ -29,10 +30,16 @@ function deps(overrides: Partial<CommandDeps> = {}): CommandDeps {
 test("没配置 → 初始化任务：规则文档、技能清单与写入路径", () => {
 	const text = buildConfigPrompt(deps());
 	assert.match(text, /初始化任务/);
-	assert.match(text, /读配置规则：\/pkg\/README\.md/);
+	assert.ok(text.includes("读配置规则：" + displayPath("/pkg/README.md")));
 	assert.match(text, /已装技能 2 个：office-docx\(1\) · writing\(1\)/);
-	assert.match(text, /3\. 我确认后写进：\/user\/skill-latch\.json/);
+	assert.ok(text.includes("3. 我确认后写进：" + displayPath("/user/skill-latch.json")));
 	assert.match(text, /\/reload/);
+});
+
+test("displayPath：统一成当前平台的分隔符", () => {
+	const expected = sep === "\\" ? "E:\\repo\\skills" : "E:/repo/skills";
+	assert.equal(displayPath("E:/repo/skills"), expected);
+	assert.equal(displayPath(expected), expected);
 });
 
 test("两种任务都先查 bcp 注册顺序，且必须排在其前面", () => {
@@ -46,8 +53,8 @@ test("两种任务都先查 bcp 注册顺序，且必须排在其前面", () => 
 test("有配置 → 修复/调整任务：现场、状态与「本次修复完成」", () => {
 	const text = buildConfigPrompt(deps({ hasUserConfig: () => true }));
 	assert.match(text, /修复\/调整任务/);
-	assert.match(text, /配置文件：\/user\/skill-latch\.json/);
-	assert.match(text, /规则文档：\/pkg\/README\.md/);
+	assert.ok(text.includes("配置文件：" + displayPath("/user/skill-latch.json")));
+	assert.ok(text.includes("规则文档：" + displayPath("/pkg/README.md")));
 	assert.match(text, /状态：全部已配。/);
 	assert.match(text, /本次修复完成/);
 	assert.match(text, /问我这次想调整哪块/);
