@@ -45,6 +45,24 @@ export function unconfiguredSkills(deps: CommandDeps): string[] {
 	return audits.filter((audit) => audit.tier === "warn" || audit.tier === "error").map((audit) => audit.display);
 }
 
+/** 启动时那一句话：先说哪些技能还没有触发词，再说别的毛病。健康时返回 `undefined`。
+ *
+ *  为什么把名字带上：只说"有问题"的话，用户进了 `/skill-latch` 才知道是谁；而
+ *  装个新技能就多一个没配词的名字，这是最常见的状态，值得占一行。
+ *
+ *  不带 `Warning：` 前缀：pi 按 level 渲染时自己会加（`Warning: skill-latch: …`）。
+ */
+export function warningLine(missing: readonly string[], broken: boolean): string | undefined {
+	if (missing.length === 0 && !broken) return undefined;
+	const parts: string[] = [];
+	if (missing.length > 0) {
+		const listed = missing.slice(0, MAX_LISTED).join("、") + (missing.length > MAX_LISTED ? " 等" : "");
+		parts.push(`${missing.length} 个技能还没有触发词（${listed}）`);
+	}
+	if (broken) parts.push("触发词表与技能错位或 BCP 占位有问题");
+	return `skill-latch: ${parts.join("；")}，说一句 /skill-latch`;
+}
+
 /** 展示用路径：统一成当前平台的分隔符。
  *  模型要拿这个字符串去 `read`；`E:/a/b` 与 `E:\a\b` 混着出现时，它在后面拼路径容易拼错。 */
 export function displayPath(path: string): string {

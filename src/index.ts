@@ -96,7 +96,7 @@ import { AcpPresence } from "./acp/presence.ts";
 import { acpRefOf, messageTextOf } from "./acp/ref-scan.ts";
 import { atRiskFoldNote, foldedBodyNote } from "./acp/reread-note.ts";
 import { configFile, debugLogPath, agentDir, loadConfig } from "./config.ts";
-import { buildConfigPrompt, configUnusable, type CommandDeps } from "./command.ts";
+import { buildConfigPrompt, configUnusable, unconfiguredSkills, warningLine, type CommandDeps } from "./command.ts";
 import { claimEntry } from "./entry-gate.ts";
 import { SkillLatch, skillNameFromPath, type LatchedSkill } from "./lib/latch.ts";
 import { muteBoundaryNoise } from "./lib/boundary-noise.ts";
@@ -143,11 +143,10 @@ function debugDump(path: string, messages: readonly unknown[], entries: readonly
 	}
 }
 
-/** 启动体检的唯一文案：词表错位与 bcp 缺席合并成同一句，指向同一个动作。
+/** 启动体检的一句话由 `command.ts` 的 `warningLine()` 拼（技能无触发词 + 错位 + BCP 占位）。
  *
  * 不带 `Warning：` 前缀：pi 按 level 渲染时会自己加 `Warning: `（`dist/main.js:551` 对诊断就是
  * 这么拼的），用户实际看到的就是 `Warning: skill-latch: …`。自己再写一遍就成了双重前缀。 */
-const STARTUP_WARNING = "存在触发词表与skill错位或BCP占位问题，请执行/skill-latch";
 
 /** 用户向文档：README 的 Configure 一节（`/skill-latch` 交给模型读的就是这份）。 */
 const README_PATH = fileURLToPath(new URL("../README.md", import.meta.url));
@@ -256,7 +255,8 @@ export default async function skillLatch(pi: ExtensionAPI): Promise<void> {
 		configChecked = true;
 		if (skills.length === 0) return;
 		const broken = configUnusable(deps, existsSync(configPath)) || bcpState() !== "ok";
-		if (broken) hostCtx?.ui?.notify?.(STARTUP_WARNING, "warning");
+		const line = warningLine(unconfiguredSkills(deps), broken);
+		if (line !== undefined) hostCtx?.ui?.notify?.(line, "warning");
 	}
 
 	pi.on("session_start", (_event, ctx) => {

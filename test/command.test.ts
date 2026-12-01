@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { sep } from "node:path";
 import { test } from "node:test";
 
-import { buildConfigPrompt, configUnusable, displayPath, unconfiguredSkills, type CommandDeps } from "../src/command.ts";
+import { buildConfigPrompt, configUnusable, displayPath, unconfiguredSkills, warningLine, type CommandDeps } from "../src/command.ts";
 import type { SkillRef } from "../src/lib/suggest.ts";
 
 function skill(name: string, dir = name): SkillRef {
@@ -131,4 +131,22 @@ test("configUnusable：有一部分对得上就不算坏", () => {
 
 test("configUnusable：还没加载技能时不报", () => {
 	assert.equal(configUnusable(deps({ skills: () => [] }), false), false);
+});
+
+test("warningLine：先点名没配触发词的技能，再说错位，健康时不出声", () => {
+	assert.equal(warningLine([], false), undefined);
+	assert.equal(
+		warningLine(["prompt-schema-contract"], false),
+		"skill-latch: 1 个技能还没有触发词（prompt-schema-contract），说一句 /skill-latch",
+	);
+	assert.equal(
+		warningLine(["a", "b"], true),
+		"skill-latch: 2 个技能还没有触发词（a、b）；触发词表与技能错位或 BCP 占位有问题，说一句 /skill-latch",
+	);
+	assert.equal(
+		warningLine([], true),
+		"skill-latch: 触发词表与技能错位或 BCP 占位有问题，说一句 /skill-latch",
+	);
+	const many = Array.from({ length: 30 }, (_, index) => `s${index}`);
+	assert.match(warningLine(many, false) ?? "", /^skill-latch: 30 个技能还没有触发词（s0、.* 等）/);
 });
