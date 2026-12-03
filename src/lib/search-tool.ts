@@ -31,11 +31,12 @@
  * 词表收得很紧，混进任何真关键词（"all spectre"）则照常搜索——宁可漏掉生僻写法让 0 命中文案
  * 现场去教，也不把正常搜索误归成全表。
  *
- * ## 为什么 L1 要写明「什么时候来问」与「省略 = 全表」
- * 摘掉清单的代价是模型不再被动知道「装了哪些技能」，描述只说「搜索技能」就永远不会被调用。
- * 所以说清三件事：什么时候该问（任务看着像专门的活，而这一轮没有 `<skill-hint>`）、
- * 拿到什么（只回命中条目）、以及省略关键词就是全表。不另加 `<rules>`：这些只在工具被选中
- * 之前有用，是 L1 的位置，不是 L0 的。
+ * ## 为什么拆成 L0 条件与 L1 能力
+ * 摘掉清单的代价是模型不再被动知道「装了哪些技能」。只说「搜索技能」它不会来问；只说
+ * 「没有 `<skill-hint>` 就搜」又会把 hint 的缺席误读成“没有相关技能”。所以 L0 写条件：
+ * 专门任务或准备现编流程时，先 `search_skills`；hint 只是快捷方式，缺席不代表没有技能。
+ * L1 只讲能力：搜什么、中文查询也能命中、省略 query 等于全表。L0 走工具自己的
+ * `promptGuidelines`，因为它是“选工具之前”的行为；不能塞进 L1 再让模型自己推断。
  *
  * ## 审查后刻意不写的（按 prompt-schema-contract 减脂）
  * 排序（strongest first）不进 L1：强弱在结果里当场可见（`<matched-keywords>` 加顺序），
@@ -63,13 +64,17 @@ export const LIST_TAG = "available_skills";
 export const MAX_SEARCH_RESULTS = 8;
 
 /**
- * L1 描述：什么时候来问、命中面（名字/描述/作者触发词，含中文）、边界（省略 query = 全表）。
+ * L1 只描述能力：命中面（名字/描述/作者触发词，含中文查询）、省略 query = 全表。
+ * “什么时候来问”移到下面的 L0 guideline；L1 再说一遍就是同一句房租交两次。
  * 不写「只回命中」：结果形状一眼可见，调用前推不出代价这件事在这里不成立（工具轻、必然返回）。
  * 不写排序：强弱在结果里当场可见（见头部「审查后刻意不写的」）。
- * 压缩史：213 → 204 → 154 字符，删的都是「删掉不改变调用」的句子。
  */
 export const SEARCH_TOOL_DESCRIPTION =
-	"Use when a specialized task gets no `<skill-hint>`. Keywords OR'd over names, descriptions and author triggers (Chinese works); no query lists all skills.";
+	"Search installed skills by keyword across names, descriptions and author triggers (Chinese queries work); no query lists all.";
+
+/** L0：`promptGuidelines` 会被平铺进 `<rules>`，必须点名工具，不能写 “this tool”。 */
+export const SEARCH_TOOL_GUIDELINE =
+	"Before a specialized task or an improvised workflow, use `search_skills`; prefer a matching skill over improvising. A `<skill-hint>` is only a shortcut — without one, a skill may still apply.";
 
 /** 两个分支共用的 lead：读法与压缩半句拼的是 `suggest.ts` 里同一对常量——「加载时」通道的
  *  读法只留一份源，改一处不漏两处。 */
@@ -100,6 +105,7 @@ export function searchToolSpec(getSkills: () => readonly SkillRef[], getTriggers
 		name: SEARCH_TOOL_NAME,
 		label: "Search skills",
 		description: SEARCH_TOOL_DESCRIPTION,
+		promptGuidelines: [SEARCH_TOOL_GUIDELINE],
 		parameters: Type.Object({
 			query: Type.Optional(
 				Type.String({ description: "Keywords separated by spaces." }),

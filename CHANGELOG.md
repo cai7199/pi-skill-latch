@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.3] - 2026-12-04
+
+**`search_skills` now states when to reach for it.** The trigger condition moved from the description
+(L1) to the tool's `promptGuidelines` (L0): before a specialized task or an improvised workflow,
+prefer a matching skill; a `<skill-hint>` is only a shortcut. The description now only says what it
+searches. Missing a hint no longer reads as “no skill exists”.
+
 ## [0.6.2] - 2026-12-02
 
 **The startup warning now names the skills that have no trigger words.** It used to fire only when the

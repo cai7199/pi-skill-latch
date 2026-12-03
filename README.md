@@ -8,7 +8,7 @@ when they hit:
 
 - **`<skill-hint>`** — the user's words matched against a trigger list you write; a hit names the
   skill and its path. One line, only on matching turns.
-- **`search_skills`** — a tool the model calls when nothing matched. One call, only when called.
+- **`search_skills`** — a tool the model calls before a specialized task or an improvised workflow; a hint is a shortcut, not a prerequisite. One call, only when called.
 
 With [`billion-context`](https://www.npmjs.com/package/billion-context) (ACP) installed it adds
 compression boundary notes, so a skill body you just read is not folded out from under you.
