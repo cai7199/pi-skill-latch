@@ -35,8 +35,10 @@
  * 摘掉清单的代价是模型不再被动知道「装了哪些技能」。只说「搜索技能」它不会来问；只说
  * 「没有 `<skill-hint>` 就搜」又会把 hint 的缺席误读成“没有相关技能”。所以 L0 写条件：
  * 专门任务或准备现编流程时，先 `search_skills`；hint 只是快捷方式，缺席不代表没有技能。
- * L1 只讲能力：搜什么、中文查询也能命中、省略 query 等于全表。L0 走工具自己的
- * `promptGuidelines`，因为它是“选工具之前”的行为；不能塞进 L1 再让模型自己推断。
+ * L1 只讲能力：搜什么、中文查询也能命中、省略 query 等于全表。L0 是“选工具之前”的行为，
+ * 不能塞进 L1 再让模型自己推断；它由 `index.ts` 经 `registerPromptGuidelines` 注册成扩展级
+ * 规则，工具定义里不再带 `promptGuidelines`——这样换成 codemode 曝光时规则仍留在 `<rules>`，
+ * 全扩展也只有这一份源。
  *
  * ## 审查后刻意不写的（按 prompt-schema-contract 减脂）
  * 排序（strongest first）不进 L1：强弱在结果里当场可见（`<matched-keywords>` 加顺序），
@@ -72,7 +74,7 @@ export const MAX_SEARCH_RESULTS = 8;
 export const SEARCH_TOOL_DESCRIPTION =
 	"Search installed skills by keyword across names, descriptions and author triggers (Chinese queries work); no query lists all.";
 
-/** L0：`promptGuidelines` 会被平铺进 `<rules>`，必须点名工具，不能写 “this tool”。 */
+/** L0：由 `index.ts` 经 `registerPromptGuidelines` 注册，平铺进 `<rules>`；必须点名工具，不能写 “this tool”。 */
 export const SEARCH_TOOL_GUIDELINE =
 	"Before a specialized task or an improvised workflow, use `search_skills`; prefer a matching skill over improvising. A `<skill-hint>` is only a shortcut — without one, a skill may still apply.";
 
@@ -85,12 +87,54 @@ function noMatchText(query: string): string {
 	return `no skills match '${query}'. Try other keywords, or call ${SEARCH_TOOL_NAME} with no query to list every skill.`;
 }
 
+/** 结构化命中：字段与文本里的 `<name>` / `<description>` / `<location>` 对齐；`matched` 是命中的词。
+ *  全表分支每条 `matched` 为空数组——它不是命中，只是完整清单。 */
+export type SearchStructuredHit = {
+	name: string;
+	description?: string;
+	location: string;
+	matched: string[];
+};
+
+/** codemode 脚本消费的形状；direct 模型仍只看 `content` 文本。 */
+export type SearchStructured = {
+	count: number;
+	hits: SearchStructuredHit[];
+};
+
 export interface SearchToolResult {
 	content: { type: "text"; text: string }[];
 	details: { count: number };
+	structuredContent: SearchStructured;
 }
 
 /** 纯匹配逻辑已拆到 `search-match.ts`（不依赖 typebox，可单测）；本文件只管工具定义与渲染。 */
+
+/** 文本与结构化输出共用同一份条目：`description` 的 trim 规则跟着文本格式化走，避免脚本拿到的
+ *  描述带首尾空白而模型看到的不带。`matched` 缺省为空数组，对应全表分支。 */
+function toStructuredHit(entry: SkillRef, matched: string[] = []): SearchStructuredHit {
+	const description = entry.description?.trim();
+	return {
+		name: entry.name,
+		...(description ? { description } : {}),
+		location: entry.filePath,
+		matched,
+	};
+}
+
+/** `outputSchema` 让 codemode 的 `toScriptValue` 返回对象而不是文本；direct 模型仍只看到
+ *  `content`。`details` 只留 count，不重复 hits——那是给 UI/存档的，不是脚本通道。 */
+const SEARCH_HIT_SCHEMA = Type.Object({
+	name: Type.String(),
+	description: Type.Optional(Type.String()),
+	location: Type.String(),
+	matched: Type.Array(Type.String()),
+});
+
+const SEARCH_TOOL_OUTPUT_SCHEMA = Type.Object({
+	count: Type.Integer(),
+	hits: Type.Array(SEARCH_HIT_SCHEMA),
+});
 
 /**
  * `getSkills` / `getTriggers` 用 getter 而不是快照：清单每轮由 `before_agent_start` 刷新，
@@ -105,7 +149,7 @@ export function searchToolSpec(getSkills: () => readonly SkillRef[], getTriggers
 		name: SEARCH_TOOL_NAME,
 		label: "Search skills",
 		description: SEARCH_TOOL_DESCRIPTION,
-		promptGuidelines: [SEARCH_TOOL_GUIDELINE],
+		outputSchema: SEARCH_TOOL_OUTPUT_SCHEMA,
 		parameters: Type.Object({
 			query: Type.Optional(
 				Type.String({ description: "Keywords separated by spaces." }),
@@ -114,7 +158,11 @@ export function searchToolSpec(getSkills: () => readonly SkillRef[], getTriggers
 		async execute(_toolCallId: string, params?: { query?: string }): Promise<SearchToolResult> {
 			const skills = getSkills();
 			if (skills.length === 0) {
-				return { content: [{ type: "text", text: "no skills are loaded." }], details: { count: 0 } };
+				return {
+					content: [{ type: "text", text: "no skills are loaded." }],
+					details: { count: 0 },
+					structuredContent: { count: 0, hits: [] },
+				};
 			}
 			const query = typeof params?.query === "string" ? params.query.trim() : "";
 			// 全表意图两道门：省略/空 query（盘点任务与兜底走这里），以及整条 query 都是枚举词
@@ -122,11 +170,19 @@ export function searchToolSpec(getSkills: () => readonly SkillRef[], getTriggers
 			const tokens = tokenizeQuery(query);
 			if (tokens.length === 0 || isEnumerationQuery(tokens)) {
 				const text = formatSkillsBlock(LIST_TAG, skills, MATCHING_LEAD) || "no skills are loaded.";
-				return { content: [{ type: "text", text }], details: { count: skills.length } };
+				return {
+					content: [{ type: "text", text }],
+					details: { count: skills.length },
+					structuredContent: { count: skills.length, hits: skills.map((skill) => toStructuredHit(skill)) },
+				};
 			}
 			const matched = searchSkills({ query, skills, triggers: getTriggers() });
 			if (matched.length === 0) {
-				return { content: [{ type: "text", text: noMatchText(query) }], details: { count: 0 } };
+				return {
+					content: [{ type: "text", text: noMatchText(query) }],
+					details: { count: 0 },
+					structuredContent: { count: 0, hits: [] },
+				};
 			}
 			const hits = matched.slice(0, MAX_SEARCH_RESULTS);
 			const lead =
@@ -140,7 +196,11 @@ export function searchToolSpec(getSkills: () => readonly SkillRef[], getTriggers
 				matches: words.length,
 			}));
 			const text = formatSkillsBlock(SEARCH_TAG, entries, lead);
-			return { content: [{ type: "text", text }], details: { count: matched.length } };
+			return {
+				content: [{ type: "text", text }],
+				details: { count: matched.length },
+				structuredContent: { count: matched.length, hits: hits.map((hit) => toStructuredHit(hit, hit.matched)) },
+			};
 		},
 	};
 }

@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.6.4] - 2026-12-04
+
+**`search_skills` now returns structured results to codemode scripts.** The tool declares an
+`outputSchema` and fills `structuredContent` with `{ count, hits: [{ name, description?, location,
+matched }] }`; the text channel and `details.count` are unchanged. This makes
+`tools.search_skills()` usable without parsing XML.
+
+The L0 guideline now has a single source: it is registered through
+`registerPromptGuidelines` instead of the tool's `promptGuidelines`. Changing the tool's exposure
+to codemode no longer silently drops the rule.
+
 ## [0.6.3] - 2026-12-04
 
 **`search_skills` now states when to reach for it.** The trigger condition moved from the description

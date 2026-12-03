@@ -10,7 +10,8 @@
  * 常驻成本从「每轮 N 个技能」降到「一次调用」。
  *
  * 代价要说清：模型不再被动知道「装了哪些技能」，它得先想到问。所以提醒文案里带了行动指令
- * （先看命中那份），`search_skills` 的描述里写明什么时候来问——两处都不进 `<rules>`，按次计费。
+ * （先看命中那份），`search_skills` 把“什么时候来问”交给 `registerPromptGuidelines` 注册成
+ * 扩展级规则（L0），L1 只讲搜索能力；L0 每轮计费，L1 随工具定义计费。
  *
  * 逃生口：`settings.nativeSkillList = true`（或 `SKILL_LATCH_NATIVE_SKILL_LIST=1`）保留原生清单。
  * 怀疑「技能没被用上」时先看这里。
@@ -104,7 +105,7 @@ import { ACP_PACKAGE_NAMES, mentionsPackage, resolvePackageDir } from "./lib/pac
 import { localPackageRoots } from "./lib/package-roots.ts";
 import { nextPendingText } from "./lib/pending-text.ts";
 import { registerPromptGuidelines } from "./lib/prompt-guidelines.ts";
-import { searchToolSpec } from "./lib/search-tool.ts";
+import { SEARCH_TOOL_GUIDELINE, searchToolSpec } from "./lib/search-tool.ts";
 import {
 	buildHintText,
 	carriedSuggestions,
@@ -501,7 +502,14 @@ export default async function skillLatch(pi: ExtensionAPI): Promise<void> {
 
 	// 常驻规矩：不在钉住期间才出现——规则面在请求前缀里，时隐时现会让前缀缓存整体失效。
 	// 「compress 与正文」只剩那行提示在说，不再需要一条常驻规矩。
-	if (settings.hints) registerPromptGuidelines(pi, "skill-latch", [HINT_CANDIDATE_GUIDELINE]);
+	// `search_skills` 的 L0 也走这里（唯一入口）：工具定义里不再写 `promptGuidelines`，
+	// direct/codemode 换曝光时规则不会随声明消失，也不会出现两份措辞。
+	// 顺序照旧：工具级规则原先排在扩展级之前，所以 search 在前、hint 在后。
+	const guidelines = [
+		...(settings.searchTool ? [SEARCH_TOOL_GUIDELINE] : []),
+		...(settings.hints ? [HINT_CANDIDATE_GUIDELINE] : []),
+	];
+	if (guidelines.length > 0) registerPromptGuidelines(pi, "skill-latch", guidelines);
 
 	if (settings.searchTool) pi.registerTool(searchToolSpec(() => skills, () => triggers));
 
