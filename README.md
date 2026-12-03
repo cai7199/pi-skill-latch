@@ -119,7 +119,7 @@ can never fire, and unused or broken `@presets` — all silently dropped at runt
 ## How it works
 
 `before_agent_start` clears the native skill list, then injects whatever matched this turn. A hint is
-a **candidate, not an instruction** — keyword matching is lexical, so a standing rule says so. Hints
+a **candidate, not an instruction** — keyword matching is lexical, and a standing rule states this explicitly. Hints
 and carried reminders last one turn each; `disable-model-invocation` skills are never hinted.
 
 **Load order matters.** If another package returns `systemPrompt` from `before_agent_start`, it
@@ -127,7 +127,7 @@ snapshots the prompt with the native list still in it, and clearing afterwards i
 package before it:
 
 ```json
-{ "packages": ["npm:pi-skill-latch", "npm:billion-context"] }
+{ "packages": ["git:github.com/cai7199/pi-skill-latch", "npm:billion-context"] }
 ```
 
 If that still goes wrong, the first request logs a warning naming the problem instead of failing
