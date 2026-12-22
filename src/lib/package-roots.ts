@@ -9,12 +9,7 @@
  */
 import { isAbsolute, resolve } from "node:path";
 
-/** 条目可能是字符串，也可能是 `{ source: "..." }`（pi 允许对象形态带 `skills` 过滤）。 */
-function sourceOf(item: unknown): string | undefined {
-	if (typeof item === "string") return item;
-	const source = (item as { source?: unknown } | null)?.source;
-	return typeof source === "string" ? source : undefined;
-}
+import { packageSourceOf } from "./packages.ts";
 
 /**
  * 本地包根目录，按 `packages` 里的顺序。
@@ -24,7 +19,7 @@ function sourceOf(item: unknown): string | undefined {
 export function localPackageRoots(packages: readonly unknown[], agentDirPath: string): string[] {
 	const roots: string[] = [];
 	for (const item of packages) {
-		const entry = sourceOf(item)?.trim();
+		const entry = packageSourceOf(item);
 		if (!entry) continue;
 		if (entry.startsWith("npm:") || entry.startsWith("git:")) continue;
 		const absolute = isAbsolute(entry) ? entry : resolve(agentDirPath, entry);

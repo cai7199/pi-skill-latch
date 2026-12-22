@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+**Fix — the startup warning fired on every session when `billion-context` was not installed.**
+ACP is an optional enhancement, so a `packages` list with no BCP entry is normal (for example a
+machine using another context manager). The check now treats “missing” as fine and only reports a
+listed BCP entry whose directory is gone, with its own message. The startup warning also separated
+“word list does not match installed skills” from the BCP case instead of merging both into one
+sentence, and `packages` entries in `{ source, skills }` object form are recognized.
+
 ## [0.6.4] - 2026-12-04
 
 **`search_skills` now returns structured results to codemode scripts.** The tool declares an

@@ -101,7 +101,7 @@ import { buildConfigPrompt, configUnusable, unconfiguredSkills, warningLine, typ
 import { claimEntry } from "./entry-gate.ts";
 import { SkillLatch, skillNameFromPath, type LatchedSkill } from "./lib/latch.ts";
 import { muteBoundaryNoise } from "./lib/boundary-noise.ts";
-import { ACP_PACKAGE_NAMES, mentionsPackage, resolvePackageDir } from "./lib/packages.ts";
+import { ACP_PACKAGE_NAMES, mentionsPackage, packageSourceOf, resolvePackageDir } from "./lib/packages.ts";
 import { localPackageRoots } from "./lib/package-roots.ts";
 import { nextPendingText } from "./lib/pending-text.ts";
 import { registerPromptGuidelines } from "./lib/prompt-guidelines.ts";
@@ -144,7 +144,7 @@ function debugDump(path: string, messages: readonly unknown[], entries: readonly
 	}
 }
 
-/** 启动体检的一句话由 `command.ts` 的 `warningLine()` 拼（技能无触发词 + 错位 + BCP 占位）。
+/** 启动体检的一句话由 `command.ts` 的 `warningLine()` 拼（技能无触发词 + 词表错位或 BCP 条目坏路径）。
  *
  * 不带 `Warning：` 前缀：pi 按 level 渲染时会自己加 `Warning: `（`dist/main.js:551` 对诊断就是
  * 这么拼的），用户实际看到的就是 `Warning: skill-latch: …`。自己再写一遍就成了双重前缀。 */
@@ -224,10 +224,13 @@ export default async function skillLatch(pi: ExtensionAPI): Promise<void> {
 		}
 	}
 
-	/** bcp 在不在：`settings.json` 的 `packages` 里有一条指向 ACP 的条目（新名 `billion-context`
-	 *  或旧名 `billion-context-pi`），且那份目录存在。按路径段比名称（`mentionsPackage`）：
-	 *  `includes` 会把 `my-billion-context-fork` 也算上。
-	 *  只读清单而不问 `pi.getSettings()`：子代理与测试用假 API 里都不一定有。 */
+	/** bcp 的状态：`settings.json` 的 `packages` 里有没有一条指向 ACP 的条目（新名 `billion-context`
+	 *  或旧名 `billion-context-pi`），有的话目录还在不在。按路径段比名称（`mentionsPackage`）：
+	 *  `includes` 会把 `my-billion-context-fork` 也算上；条目可能是字符串或 `{ source }` 对象，
+	 *  统一经 `packageSourceOf` 取源。
+	 *  只读清单而不问 `pi.getSettings()`：子代理与测试用假 API 里都不一定有。
+	 *  注意 `missing` 不是问题：ACP 只是可选的折叠增强（本包会自动探测 ref 标签，没有就退化为按需
+	 *  通道），换用其他上下文管理扩展也正常；只有条目在而目录不在（`broken`）才需要报。 */
 	function bcpState(): "ok" | "missing" | "broken" {
 		let packages: unknown;
 		try {
@@ -236,27 +239,33 @@ export default async function skillLatch(pi: ExtensionAPI): Promise<void> {
 			return "missing";
 		}
 		const entry = Array.isArray(packages)
-			? packages.find((item) => typeof item === "string" && mentionsPackage(item, ACP_PACKAGE_NAMES))
+			? packages
+					.map(packageSourceOf)
+					.find((source): source is string => source !== undefined && mentionsPackage(source, ACP_PACKAGE_NAMES))
 			: undefined;
-		if (typeof entry !== "string") return "missing";
+		if (entry === undefined) return "missing";
 		return existsSync(resolvePackageDir(agentDir(), entry)) ? "ok" : "broken";
 	}
 
 	/**
-	 * 启动体检：**只报一条**，每会话一次。两个问题合并成同一句：
+	 * 启动体检：**只报一条**，每会话一次。三类问题分别说明，不再混成一句：
 	 *
-	 *  1. 词表与已装技能对不上（或用户根本没配）；
-	 *  2. bcp（billion-context）不在或装坏了——它才是这个扩展存在的理由。
+	 *  1. 技能还没有触发词（`unconfiguredSkills`）；
+	 *  2. 词表与已装技能完全对不上（`configUnusable`）；
+	 *  3. `packages` 里写了 billion-context 但目录不在（`bcpState() === "broken"`）。
 	 *
-	 * 为什么合并：两种毛病指向同一个动作——让模型读现场帮你配。报两条只是把一句话拆成两句。
-	 * 配好之后这里完全沉默：配表是状态不是事件，每轮报就成墙纸。
+	 * **没有装 bcp 不算问题**：ACP 只是可选增强，没装时本包退化为纯按需技能通道（见文件头）。
+	 * 所以 `bcpState() === "missing"` 不触发告警——否则不装 BCP 的机器会每会话误报，而且
+	 * `/skill-latch` 也修不好它。配好且没有坏条目之后这里完全沉默。
 	 */
 	function checkConfigOnce(): void {
 		if (configChecked) return;
 		configChecked = true;
 		if (skills.length === 0) return;
-		const broken = configUnusable(deps, existsSync(configPath)) || bcpState() !== "ok";
-		const line = warningLine(unconfiguredSkills(deps), broken);
+		const line = warningLine(unconfiguredSkills(deps), {
+			configMismatch: configUnusable(deps, existsSync(configPath)),
+			bcpBroken: bcpState() === "broken",
+		});
 		if (line !== undefined) hostCtx?.ui?.notify?.(line, "warning");
 	}
 

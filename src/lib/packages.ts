@@ -1,5 +1,14 @@
 import { isAbsolute, join, resolve } from "node:path";
 
+/** `packages` 的一条条目指向哪个源：字符串本身，或对象形态的 `source`。
+ *
+ *  pi 允许 `{ source, skills }` 这种对象条目（带技能过滤）。只认字符串的读法会把对象条目
+ *  当成“没装”，这正是 BCP 误报的另一条路径；统一从这里取源。 */
+export function packageSourceOf(item: unknown): string | undefined {
+	const source = typeof item === "string" ? item : (item as { source?: unknown } | null)?.source;
+	return typeof source === "string" && source.trim() !== "" ? source.trim() : undefined;
+}
+
 /**
  * `packages` 清单里的一条，指的是不是某个包（或它的某个历史名）。
  *

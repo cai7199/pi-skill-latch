@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { join, resolve } from "node:path";
 import { test } from "node:test";
 
-import { ACP_PACKAGE_NAMES, mentionsPackage, resolvePackageDir } from "../src/lib/packages.ts";
+import { ACP_PACKAGE_NAMES, mentionsPackage, packageSourceOf, resolvePackageDir } from "../src/lib/packages.ts";
 
 // `packages` 里的条目形态各异；判据必须只认"整段相等"，否则同类包会被当成那个包。
 test("mentionsPackage：认 npm: / 相对路径 / git: / 绝对路径", () => {
@@ -32,6 +32,15 @@ test("ACP 家族：新旧两个名字都认，别的变体不认", () => {
 	assert.equal(mentionsPackage("../../third-party/abc/0.1.83/payload/node_modules/billion-context-pi", ACP_PACKAGE_NAMES), true);
 	assert.equal(mentionsPackage("npm:my-billion-context-fork", ACP_PACKAGE_NAMES), false);
 	assert.equal(mentionsPackage("npm:billion-context-docs", ACP_PACKAGE_NAMES), false);
+});
+
+test("packageSourceOf：字符串条目与 {source} 对象条目都取到源，坏形态忽略", () => {
+	assert.equal(packageSourceOf("npm:billion-context"), "npm:billion-context");
+	assert.equal(packageSourceOf({ source: "../../deps/billion-context", skills: ["!a"] }), "../../deps/billion-context");
+	assert.equal(packageSourceOf({ source: "  ./padded  " }), "./padded");
+	assert.equal(packageSourceOf({ skills: ["a"] }), undefined);
+	assert.equal(packageSourceOf({ source: 42 }), undefined);
+	assert.equal(packageSourceOf(undefined), undefined);
 });
 
 // 安装位置不能直接 `join`：`npm:` / `git:` 是 pi 自己的目录约定，拼成带冒号的路径就会

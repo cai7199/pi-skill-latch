@@ -133,20 +133,25 @@ test("configUnusable：还没加载技能时不报", () => {
 	assert.equal(configUnusable(deps({ skills: () => [] }), false), false);
 });
 
-test("warningLine：先点名没配触发词的技能，再说错位，健康时不出声", () => {
-	assert.equal(warningLine([], false), undefined);
+test("warningLine：先点名没配触发词的技能，再分项说错位/BCP 坏路径，健康时不出声", () => {
+	assert.equal(warningLine([], {}), undefined);
 	assert.equal(
-		warningLine(["prompt-schema-contract"], false),
+		warningLine(["prompt-schema-contract"], {}),
 		"skill-latch: 1 个技能还没有触发词（prompt-schema-contract），请执行/skill-latch",
 	);
 	assert.equal(
-		warningLine(["a", "b"], true),
-		"skill-latch: 2 个技能还没有触发词（a、b）；存在触发词表与skill错位或BCP占位问题，请执行/skill-latch",
+		warningLine(["a", "b"], { configMismatch: true }),
+		"skill-latch: 2 个技能还没有触发词（a、b）；触发词表与已装技能对不上，请执行/skill-latch",
 	);
 	assert.equal(
-		warningLine([], true),
-		"skill-latch: 存在触发词表与skill错位或BCP占位问题，请执行/skill-latch",
+		warningLine([], { configMismatch: true }),
+		"skill-latch: 触发词表与已装技能对不上，请执行/skill-latch",
+	);
+	// BCP 条目指向的目录不在是独立原因；没装 BCP 不构成告警（调用方不传 bcpBroken）。
+	assert.equal(
+		warningLine([], { bcpBroken: true }),
+		"skill-latch: settings.json 里的 billion-context 条目指向的目录不存在；请修正或移除该条目",
 	);
 	const many = Array.from({ length: 30 }, (_, index) => `s${index}`);
-	assert.match(warningLine(many, false) ?? "", /^skill-latch: 30 个技能还没有触发词（s0、.* 等）/);
+	assert.match(warningLine(many, {}) ?? "", /^skill-latch: 30 个技能还没有触发词（s0、.* 等）/);
 });

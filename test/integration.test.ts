@@ -128,6 +128,44 @@ const text = (content: unknown): string => {
 
 const hints = (messages: any[]): any[] => messages.filter((m) => text(m.content).includes("<skill-hint>"));
 
+// 回归：其他机器上 packages 里没有 BCP（换成了别的上下文管理扩展）时，每会话都会弹
+// 「存在触发词表与skill错位或BCP占位问题」——词表其实配好了，BCP 也不是必需的。
+// 没装 BCP 不该告警；只有 packages 里写了它而目录不在才报，且要报明确原因。
+test("启动体检：没装 BCP 且词表健康时完全沉默；BCP 条目坏路径单独报", async () => {
+	const root = await mkdtemp(join(tmpdir(), "skill-latch-check-"));
+	const agent = join(root, "agent");
+	await mkdir(agent, { recursive: true });
+	const previousAgent = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = agent;
+	try {
+		const startupWarnings = async (packages: unknown) => {
+			await writeFile(join(agent, "settings.json"), JSON.stringify({ packages }), "utf8");
+			const { pi, skillPath } = await fixture({ "demo-skill": ["仿真"] });
+			const notices: Array<{ message: string; level?: string }> = [];
+			for (const handler of pi.handlers.get("session_start") ?? []) {
+				await (handler as (event: unknown, ctx?: unknown) => unknown)(
+					{ type: "session_start" },
+					{ ui: { notify: (message: string, level?: string) => notices.push({ message, level }) } },
+				);
+			}
+			await pi.run("before_agent_start", { systemPromptOptions: systemOptions(skillPath) });
+			return notices;
+		};
+		assert.deepEqual(await startupWarnings([]), [], "没装 BCP 不是问题：词表健康时不该有警告");
+		const broken = await startupWarnings(["../../missing/billion-context"]);
+		assert.equal(broken.length, 1, "packages 里写了 BCP 但目录不在 → 报一条");
+		assert.match(broken[0].message, /billion-context 条目指向的目录不存在/);
+		assert.doesNotMatch(broken[0].message, /错位/);
+		assert.equal(broken[0].level, "warning");
+		const objectEntry = await startupWarnings([{ source: "../../missing/billion-context", skills: ["!x"] }]);
+		assert.equal(objectEntry.length, 1, "对象形态的 packages 条目同样要认出来");
+		assert.match(objectEntry[0].message, /billion-context 条目指向的目录不存在/);
+	} finally {
+		if (previousAgent === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousAgent;
+	}
+});
+
 // ── 没有 ACP：纯按需技能通道 ────────────────────────────────────────────────
 
 test("无 ACP：摘掉原生清单、按词表点名，且不钉住任何技能", async () => {

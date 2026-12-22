@@ -45,22 +45,35 @@ export function unconfiguredSkills(deps: CommandDeps): string[] {
 	return audits.filter((audit) => audit.tier === "warn" || audit.tier === "error").map((audit) => audit.display);
 }
 
-/** 启动时那一句话：先说哪些技能还没有触发词，再说别的毛病。健康时返回 `undefined`。
+export interface WarningProblems {
+	/** 生效词表与已装技能完全对不上（或用户还没配过）。 */
+	configMismatch?: boolean;
+	/** `settings.json` 里写了 billion-context（或旧名）条目，但它指向的目录不存在。 */
+	bcpBroken?: boolean;
+}
+
+/** 启动时那一句话：先说哪些技能还没有触发词，再分项说真实存在的问题。健康时返回 `undefined`。
  *
  *  为什么把名字带上：只说"有问题"的话，用户进了 `/skill-latch` 才知道是谁；而
  *  装个新技能就多一个没配词的名字，这是最常见的状态，值得占一行。
  *
+ *  bcp（billion-context）没装不算问题：它只是可选的折叠增强，换用别的上下文管理扩展或只用
+ *  按需技能通道都正常。只有 `packages` 里明确写了它、目录却不在时才报，并且单独说明原因，
+ *  不再把它和词表错位混成一句。
+ *
  *  不带 `Warning：` 前缀：pi 按 level 渲染时自己会加（`Warning: skill-latch: …`）。
  */
-export function warningLine(missing: readonly string[], broken: boolean): string | undefined {
-	if (missing.length === 0 && !broken) return undefined;
+export function warningLine(missing: readonly string[], problems: WarningProblems = {}): string | undefined {
 	const parts: string[] = [];
 	if (missing.length > 0) {
 		const listed = missing.slice(0, MAX_LISTED).join("、") + (missing.length > MAX_LISTED ? " 等" : "");
 		parts.push(`${missing.length} 个技能还没有触发词（${listed}）`);
 	}
-	if (broken) parts.push("存在触发词表与skill错位或BCP占位问题");
-	return `skill-latch: ${parts.join("；")}，请执行/skill-latch`;
+	if (problems.configMismatch) parts.push("触发词表与已装技能对不上");
+	if (problems.bcpBroken) parts.push("settings.json 里的 billion-context 条目指向的目录不存在");
+	if (parts.length === 0) return undefined;
+	const action = missing.length > 0 || problems.configMismatch ? "，请执行/skill-latch" : "；请修正或移除该条目";
+	return `skill-latch: ${parts.join("；")}${action}`;
 }
 
 /** 展示用路径：统一成当前平台的分隔符。

@@ -160,16 +160,23 @@ instead — `compress.nudgeGrowthTokens` (default `50000`), `compress.maxContext
 Reported once per session, and only when something is wrong:
 
 ```text
-Warning: 存在触发词表与skill错位或BCP占位问题，请执行/skill-latch
+Warning: skill-latch: 1 个技能还没有触发词（prompt-schema-contract），请执行/skill-latch
+Warning: skill-latch: 2 个技能还没有触发词（a、b）；触发词表与已装技能对不上，请执行/skill-latch
+Warning: skill-latch: settings.json 里的 billion-context 条目指向的目录不存在；请修正或移除该条目
 ```
 
-(`Warning: ` is the prefix Pi adds for that level — the extension text starts at `存在`.) Two causes,
-one action:
+(`Warning: ` is the prefix Pi adds for that level — the extension text starts at `skill-latch:`.)
+Reported causes:
 
+- a skill has no trigger words yet (only the name fallback, or nothing at all);
 - the word list matches no installed skill — with the native list hidden, a mismatched table means
   hints never fire;
-- `billion-context` is missing, or listed in `settings.json` with its directory gone — without ACP
-  nothing folds, so the boundary notes are idle.
+- `billion-context` is listed in `settings.json` but its directory is gone — fix or remove that
+  entry.
+
+**Not having `billion-context` installed is not a problem.** ACP is an optional enhancement: without
+it the package falls back to the on-demand skill channel, and another context manager works too.
+So a `packages` list with no BCP entry produces no warning; only a listed-but-missing directory does.
 
 ## Development
 
