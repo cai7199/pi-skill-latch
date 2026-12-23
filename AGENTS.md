@@ -14,6 +14,11 @@ Four rules that fail **silently** when broken. Everything else is in `src/index.
 - **Hook choice.** Boundary notes and the hint filter hang on `context_with_system`, never `context`:
   ACP 0.1.216+ injects its reminders below the hooks, so a `context`-based filter idles without
   erroring.
+- **Compression refs.** Boundary notes support legacy ACP's trailing numeric refs and
+  `context-manager`'s leading `<acp …>m<entryId></acp>` refs (plus its summary block ids `bN` as a
+  fallback ceiling). For `context-manager` never use the read result's own ref as the boundary —
+  find the assistant `read` tool-call group and take the nearest safe token before it. Presence
+  detects both shapes; keep this package and the machine-local variant in sync.
 
 Config lives in `<agentDir>`, is read once at startup, and never ships inside the package — a git
 install is hard-reset by `pi update --extensions`, so a config committed here would vanish. Tests:

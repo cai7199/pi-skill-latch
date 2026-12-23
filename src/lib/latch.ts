@@ -53,6 +53,19 @@ export function skillNameFromPath(filePath: string): string | null {
 	return name ? name : null;
 }
 
+/**
+ * 边界 token：legacy ACP 是顺序数字（m00100 的 100）；context-manager 是原样字符串——
+ * 前插 ref `m<entryId>`，或找不到消息 ref 时退到摘要块 id `b3`。
+ */
+export type SkillBoundary = number | string;
+
+/** 合法边界 token：ACP 非负整数，或 context-manager 的条目标签 ref / 摘要块 id。 */
+function validBoundary(boundary: unknown): boundary is SkillBoundary {
+	if (typeof boundary === "number") return Number.isInteger(boundary) && boundary >= 0;
+	if (typeof boundary !== "string") return false;
+	return /^m[A-Za-z0-9._:-]{1,64}$/.test(boundary) || /^b\d+$/.test(boundary);
+}
+
 /** 登记表里的一条。 */
 export interface LatchedSkill {
 	name: string;
@@ -66,8 +79,12 @@ export interface LatchedSkill {
 	 * 可选是因为它不是判定的一部分：旧登记、手工构造的条目可以没有，那时提示退回名字。
 	 */
 	path?: string;
-	/** 正文那条消息的 ref 编号减一；`null` = 还没在上下文里定位到。 */
-	boundary: number | null;
+	/** 安全边界 token（见 SkillBoundary）；`null` = 还没算出可报的边界。 */
+	boundary: SkillBoundary | null;
+	/** context-manager 边界在当前视图里的消息序号（ref 不单调，排序/取小靠它）。 */
+	boundaryOrder?: number;
+	/** 是否曾在上下文里定位到正文（即使算不出边界，消失时也能判定被折走）。 */
+	located?: boolean;
 	/** 正文开头的规范化片段，用来在上下文里认出这条结果。 */
 	fingerprint: string;
 	/** 读这条技能的那次工具调用 id。定位时优先用它：结构字段不会因重新渲染、折叠而变样。 */
@@ -105,12 +122,55 @@ export class SkillLatch {
 		return true;
 	}
 
-	/** 在上下文里定位到正文后补边界。已有更早的边界时保持不变（保守取小）。 */
-	setBoundary(name: string, boundary: number): void {
+	/** 正文出现在上下文里的证据：边界可能算不出（前面没有安全 token），但“曾定位过”要留下。 */
+	markLocated(name: string): void {
 		const entry = this.entries.get(name);
 		if (!entry) return;
-		if (!Number.isInteger(boundary) || boundary < 0) return;
-		entry.boundary = entry.boundary === null ? boundary : Math.min(entry.boundary, boundary);
+		entry.located = true;
+	}
+
+	/** 在上下文里定位到正文后补边界。已有更早的边界时保持不变（保守取小）。 */
+	setBoundary(name: string, boundary: SkillBoundary, order?: number): void {
+		const entry = this.entries.get(name);
+		if (!entry) return;
+		if (!validBoundary(boundary)) return;
+		const nextOrder = Number.isInteger(order) && (order as number) >= 0 ? (order as number) : undefined;
+		entry.located = true;
+		if (entry.boundary === null) {
+			entry.boundary = boundary;
+			if (nextOrder !== undefined) entry.boundaryOrder = nextOrder;
+			return;
+		}
+		if (typeof entry.boundary === "number" && typeof boundary === "number") {
+			entry.boundary = Math.min(entry.boundary, boundary);
+			return;
+		}
+		if (typeof entry.boundary === "string" && typeof boundary === "string") {
+			if (entry.boundary === boundary) {
+				if (nextOrder !== undefined) entry.boundaryOrder = nextOrder;
+				return;
+			}
+			if (nextOrder !== undefined && entry.boundaryOrder !== undefined && nextOrder < entry.boundaryOrder) {
+				entry.boundary = boundary;
+				entry.boundaryOrder = nextOrder;
+			}
+		}
+	}
+
+	/** 视图变化后覆盖边界（context-manager 旧边界被折走/失效时用）；null 表示当前无可报边界。 */
+	replaceBoundary(name: string, boundary: SkillBoundary | null, order?: number): void {
+		const entry = this.entries.get(name);
+		if (!entry) return;
+		entry.located = true;
+		if (boundary === null) {
+			entry.boundary = null;
+			delete entry.boundaryOrder;
+			return;
+		}
+		if (!validBoundary(boundary)) return;
+		entry.boundary = boundary;
+		if (Number.isInteger(order) && (order as number) >= 0) entry.boundaryOrder = order as number;
+		else delete entry.boundaryOrder;
 	}
 
 	/**
@@ -124,7 +184,7 @@ export class SkillLatch {
 		const out: LatchedSkill[] = [];
 		for (const name of names) {
 			const entry = this.entries.get(name);
-			if (entry && entry.boundary !== null) out.push({ ...entry });
+			if (entry && (entry.boundary !== null || entry.located === true)) out.push({ ...entry });
 		}
 		return out;
 	}
@@ -137,7 +197,7 @@ export class SkillLatch {
 	 */
 	forget(name: string): boolean {
 		const entry = this.entries.get(name);
-		if (!entry || entry.boundary === null) return false;
+		if (!entry || (entry.boundary === null && entry.located !== true)) return false;
 		this.entries.delete(name);
 		return true;
 	}
@@ -158,7 +218,13 @@ export class SkillLatch {
 			.sort((a, b) => {
 				if (a.boundary === null) return b.boundary === null ? 0 : 1;
 				if (b.boundary === null) return -1;
-				return a.boundary - b.boundary;
+				if (typeof a.boundary === "number" && typeof b.boundary === "number") {
+					return a.boundary - b.boundary;
+				}
+				if (a.boundaryOrder !== undefined && b.boundaryOrder !== undefined) {
+					return a.boundaryOrder - b.boundaryOrder;
+				}
+				return 0;
 			});
 	}
 

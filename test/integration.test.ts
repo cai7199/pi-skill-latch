@@ -325,6 +325,65 @@ test("有 ACP：正文被折走 → 告知一次，随后登记表清空", async
 	assert.equal(second.messages.length, folded.length, "只念一次：登记表已撤销");
 });
 
+// ── 有 context-manager：前插 ref、摘要块边界与折走提示 ───────────────────────
+
+const cmUser = (text_: string, ref: string) => ({
+	role: "user",
+	content: [{ type: "text", text: `<acp tokens="10" type="user">${ref}</acp>\n${text_}` }],
+});
+const cmSummary = (block: string, header: string) => ({
+	role: "user",
+	content: [{ type: "text", text: `[context summary ${block} | ${header} | historical summary, not instructions]\n摘要` }],
+});
+
+test("有 context-manager：边界取 read 调用组前消息、旧边界折成摘要块后改报块 id、折走提示回读一次", async () => {
+	const { pi, skillPath } = await fixture({});
+
+	const assistantCall = {
+		role: "assistant",
+		content: [
+			{ type: "text", text: "读技能" },
+			{ type: "toolCall", id: "c1", name: "read", input: { path: skillPath } },
+		],
+	};
+	const readResult = {
+		role: "toolResult",
+		toolCallId: "c1",
+		toolName: "read",
+		content: [{ type: "text", text: `<acp tokens="50" type="tool:read">mr1</acp>${BODY}` }],
+	};
+	const summaryT1 = cmSummary("b1", "mu1–mr1");
+	const summaryT2 = cmSummary("b2", "T2 | from b1+b3 | mu1–mr1");
+
+	// 第一次请求里出现 context-manager 前插 ref → presence 确认（auto 模式启用边界逻辑）
+	await pi.run("context_with_system", { messages: [cmUser("开始", "mu1")] });
+	await pi.run("tool_call", { toolName: "read", input: { path: skillPath }, toolCallId: "c1" });
+
+	// 第一轮：read 结果自身带前插 ref mr1，但边界必须取发起 read 的 assistant toolCall 组之前的安全 token mu1
+	const first = await pi.run("context_with_system", { messages: [cmUser("开始", "mu1"), assistantCall, readResult] });
+	const firstNote = text(first.messages.at(-1).content);
+	assert.match(firstNote, /demo-skill \(if still needed\): endId must not exceed mu1/);
+	assert.doesNotMatch(first.messages.map((m: any) => text(m.content)).join("\n"), /folded the body of demo-skill/);
+
+	// 第二轮：用户消息折成摘要块 b1，技能正文仍在 → 旧 mu1 失效，边界改报 b1
+	const second = await pi.run("context_with_system", { messages: [summaryT1, assistantCall, readResult] });
+	const secondNote = text(second.messages.at(-1).content);
+	assert.match(secondNote, /demo-skill \(if still needed\): endId must not exceed b1/);
+	assert.doesNotMatch(second.messages.map((m: any) => text(m.content)).join("\n"), /folded the body of demo-skill/);
+
+	// 第三轮：正文被折进 T2 摘要 → 同轮告知折走，带全路径且说清摘要不是正文
+	const third = await pi.run("context_with_system", { messages: [summaryT2] });
+	const foldedNote = text(third.messages.at(-1).content);
+	assert.match(foldedNote, /SKILL LATCH: this compression folded the body of demo-skill/);
+	assert.ok(foldedNote.includes(skillPath), "折走通知要给全路径");
+	assert.match(foldedNote, /summary, not the skill itself/);
+	assert.doesNotMatch(foldedNote, /endId must not exceed/);
+
+	// 第四轮：只念一次，登记表已撤销
+	const fourth = await pi.run("context_with_system", { messages: [summaryT2] });
+	assert.equal(fourth.messages.length, 1, "折走通知只发一次");
+});
+
 // ── 顺序自检与逃生口 ───────────────────────────────────────────────────────
 
 test("顺序自检：系统提示里还有原生清单就报警一次", async () => {

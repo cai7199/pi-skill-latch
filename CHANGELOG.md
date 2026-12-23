@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+**Compatibility — compression boundary notes now work with `context-manager`, not only ACP.**
+`context-manager` prefixes `<acp …>m<entryId></acp>` to user/tool-result text, with an entry id
+rather than ACP's sequential numeric suffix. `presence` now recognises both ref shapes. For
+`context-manager` the safe ceiling is the last ref before the assistant `read` tool-call group
+(or a visible summary block id `bN` when no message ref precedes it), not the read result's own ref —
+compressing up to that ref would fold the body too. A body that was located once is still reported as
+folded with its full path even if no safe ceiling could be computed. Legacy ACP behaviour is
+unchanged.
+
 **Fix — the startup warning fired on every session when `billion-context` was not installed.**
 ACP is an optional enhancement, so a `packages` list with no BCP entry is normal (for example a
 machine using another context manager). The check now treats “missing” as fine and only reports a

@@ -30,3 +30,16 @@ test("ref 只在文本末尾才算（正文里引用的裸编号不算）", () =
 	const inline = { role: "user", content: "文档里写的是 m00100，不是标签" };
 	assert.equal(presence.observe([inline]), false);
 });
+
+test("context-manager 前插 ref 也算在场；引用在中段不算", () => {
+	const prefix = {
+		role: "user",
+		content: [{ type: "text", text: '<acp tokens="10" type="user">mabc12345</acp>\n帮我看看上下文' }],
+	};
+	assert.equal(new AcpPresence().observe([prefix]), true);
+	const quoted = {
+		role: "user",
+		content: [{ type: "text", text: '正文里举例 <acp tokens="10" type="user">mabc12345</acp> 后面还有字' }],
+	};
+	assert.equal(new AcpPresence().observe([quoted]), false);
+});

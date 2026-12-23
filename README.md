@@ -10,8 +10,9 @@ when they hit:
   skill and its path. One line, only on matching turns.
 - **`search_skills`** — a tool the model calls before a specialized task or an improvised workflow; a hint is a shortcut, not a prerequisite. One call, only when called.
 
-With [`billion-context`](https://www.npmjs.com/package/billion-context) (ACP) installed it adds
-compression boundary notes, so a skill body you just read is not folded out from under you.
+With [`billion-context`](https://www.npmjs.com/package/billion-context) (ACP) or `context-manager`
+installed it adds compression boundary notes, so a skill body you just read is not folded out from
+under you.
 
 ## Install
 
@@ -89,7 +90,7 @@ and their values are objects, so they never collide with a skill name.
 | `presets` | Named word fragments, referenced as `"@name"` from a word list or a companion condition. Expanded once, one level deep. |
 | `companion` | Skills to name alongside a matched skill. Array form is unconditional; object form (`{ "office-docx": ["@doc-work"] }`) only fires when one of those words matched this turn. |
 | `noname` | Skills whose own name must not act as a trigger (`writing`, `review` — names that are also ordinary words). |
-| `settings.acp` | `"auto"` (default) turns compression notes on once ACP message refs appear in the transcript; `true` / `false` force it. |
+| `settings.acp` | `"auto"` (default) turns compression notes on once ACP or `context-manager` message refs appear in the transcript; `true` / `false` force it. |
 | `settings.nativeSkillList` | `true` keeps Pi's native `<available_skills>` list — the escape hatch. |
 | `settings.searchTool` | `false` skips registering `search_skills`. |
 | `settings.hints` | `false` disables `<skill-hint>` injection and its standing rule; ACP notes still run. |
@@ -134,11 +135,11 @@ If that still goes wrong, the first request logs a warning naming the problem in
 silently. Two copies of this idea (a machine-local variant plus this package) cannot both wire up:
 exactly one takes the wheel per `settings.entry`, the other registers nothing and logs one line.
 
-## ACP: compression boundary notes (optional)
+## Compression boundary notes (optional)
 
-Everything above runs on stock Pi. With `billion-context` **0.1.216+**, the package also tracks which
-skill bodies were read and reports the last message they safely fit under — every turn, for as long
-as the skill is latched:
+Everything above runs on stock Pi. With `billion-context` **0.1.216+** or `context-manager`, the
+package also tracks which skill bodies were read and reports the last message they safely fit under —
+every turn, for as long as the skill is latched:
 
 ```text
 SKILL LATCH — if still needed, endId must not exceed these limits: spectre m00142, paper m00199.
@@ -147,8 +148,11 @@ To keep all: m00142. Past a limit the body folds to a summary (you'll be told). 
 
 It is a rule, not a gate: compression is never blocked, and a folded body is reported once with the
 full path to re-read it. The line is recomputed from the transcript every turn, so it holds even when
-the model compresses outside an ACP nudge. ACP is detected from the transcript — no refs, no
-registrations, nothing idle.
+the model compresses outside an ACP nudge. ACP's suffix numeric refs (`m00100`) and
+`context-manager`'s prefix refs (`<acp …>m<entryId></acp>`) are both detected from the transcript —
+no refs, no registrations, nothing idle. For `context-manager`, the safe ceiling is the last token
+before the assistant `read` tool-call group (falling back to a visible summary block id such as
+`b1`), never the read result's own ref.
 
 Reminders from `billion-context-pi` 0.1.83 were appended inside Pi's `context` hook and are filtered
 here; from 0.1.216 they are injected after every hook returns, so tune them where they are produced
@@ -175,7 +179,8 @@ Reported causes:
   entry.
 
 **Not having `billion-context` installed is not a problem.** ACP is an optional enhancement: without
-it the package falls back to the on-demand skill channel, and another context manager works too.
+it the package falls back to the on-demand skill channel, and another context manager such as
+`context-manager` works too.
 So a `packages` list with no BCP entry produces no warning; only a listed-but-missing directory does.
 
 ## Development

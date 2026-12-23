@@ -25,16 +25,18 @@
  * 靠文档祈祷不可靠，所以在第一次拿得到清单的请求里自检：系统消息里还有 `<available_skills>`
  * 就报警，并说明改 `packages` 顺序或开逃生口。失败至少是响的。
  *
- * ## ACP 的压缩边界：可选增强，不在就整块不跑
+ * ## 压缩边界：可选增强，不在就整块不跑
  * 技能正文（SKILL.md）一旦被折成摘要，模型就处于两种坏状态之一：重读一遍（白花 token），
- * 或者在「以为自己还记得」的情况下继续干（更糟）。装了 ACP（`billion-context`）时，本包在
- * 钉住期间每轮报一行「压到哪为止」；压过去就折成摘要，下一轮再告知一次。细节在
- * `acp/boundary-note.ts` 与 `acp/reread-note.ts`。
+ * 或者在「以为自己还记得」的情况下继续干（更糟）。装了 `billion-context`（ACP）或
+ * `context-manager` 时，本包在钉住期间每轮报一行「压到哪为止」；压过去就折成摘要，下一轮再
+ * 告知一次。细节在 `acp/boundary-note.ts` 与 `acp/reread-note.ts`。
  *
- * 这套东西**只对 ACP 有意义**：边界就是 ACP 的消息编号（`<acp …>m00100</acp>`），折没折走靠
- * 「编号还在不在」判断。没有 ACP 时钉住只会空转（拿不到编号、永远等不到撤销、登记表只增不减），
- * 所以先探测（`acp/presence.ts`），不在就整块不跑——本包退化为纯按需技能通道，仍是一份完整的
- * 功能。这也是它敢单独发出去的前提：不假设同机装了别的包。
+ * 这套东西**只对带消息 ref 的压缩扩展有意义**：ACP 的 ref 是消息**末尾**的数字
+ * `<acp …>m00100</acp>`；`context-manager` 的 ref 是**前插**的 `<acp …>m<entryId></acp>`
+ * （如 `mc861cf49`），边界改为取发起 read 的 assistant toolCall 组之前最近的安全 token，
+ * 没有时退到它渲染的摘要块 id（`b3`）。折没折走靠「正文指纹还在不在」判断。没有这类扩展时
+ * 钉住只会空转（拿不到边界、永远等不到撤销、登记表只增不减），所以先探测（`acp/presence.ts`），
+ * 不在就整块不跑——本包退化为纯按需技能通道，仍是一份完整的功能。
  *
  * ## 不拦压缩，只报号码
  * 早先 `compress` 越过正文会被拦下。拦得住的代价是：摘要已经写好才撞墙，连与技能无关的旧历史
@@ -94,7 +96,12 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { boundaryNotice } from "./acp/boundary-note.ts";
 import { appendNudgeNote, dropRoutineNudges, isAcpEmergencyMessage, isAcpNudgeMessage } from "./acp/nudge-filter.ts";
 import { AcpPresence } from "./acp/presence.ts";
-import { acpRefOf, messageTextOf } from "./acp/ref-scan.ts";
+import {
+	contextManagerSummaryBlockIdOf,
+	messageRefOf,
+	messageTextOf,
+	readResultBoundary,
+} from "./acp/ref-scan.ts";
 import { atRiskFoldNote, foldedBodyNote } from "./acp/reread-note.ts";
 import { configFile, debugLogPath, agentDir, loadConfig } from "./config.ts";
 import { buildConfigPrompt, configUnusable, unconfiguredSkills, warningLine, type CommandDeps } from "./command.ts";
@@ -130,7 +137,7 @@ function debugDump(path: string, messages: readonly unknown[], entries: readonly
 	messages.slice(-60).forEach((message, offset) => {
 		const index = Math.max(0, messages.length - 60) + offset;
 		const text = messageTextOf(message);
-		const ref = acpRefOf(message);
+		const ref = messageRefOf(message);
 		const role = String((message as { role?: unknown }).role);
 		const callId = (message as { toolCallId?: unknown }).toolCallId;
 		const head = text.replace(/\s+/g, " ").slice(0, 90);
@@ -274,14 +281,14 @@ export default async function skillLatch(pi: ExtensionAPI): Promise<void> {
 		configChecked = false;
 	});
 
-	// ── ACP 在场探测 ───────────────────────────────────────────────────────────
+	// ── 压缩扩展在场探测（ACP / context-manager 的 <acp> ref 标签）──────────────
 	// 必须在别的处理器之前完成：`tool_call` 里要用探测结论决定钉不钉。`context_with_system`
 	// 在每次 LLM 调用前触发，因此第一个 `tool_call` 之前结论必然已知（见 acp/presence.ts）。
 	pi.on("context_with_system", (event) => {
 		presence.observe(event.messages);
 	});
 
-	// ── 技能正文钉住（ACP 可选增强的输入端）──────────────────────────────────
+	// ── 技能正文钉住（压缩边界可选增强的输入端）──────────────────────────────
 	pi.on("tool_call", async (event) => {
 		if (!presence.enabledFor(settings.acp)) return;
 		const { toolName, input, toolCallId } = event as {
@@ -308,17 +315,24 @@ export default async function skillLatch(pi: ExtensionAPI): Promise<void> {
 		latch.latch(name, body, toolCallId, target);
 	});
 
-	// 正文落地后补边界（见 lib/latch.ts）：ACP 在渲染时才给消息发 ref，`tool_call` 那一刻还
-	// 没有号可记，只能等下一轮用正文指纹把结果消息认出来。
+	// 正文落地后补边界（见 lib/latch.ts）：压缩扩展在渲染时才给消息发 ref，
+	// `tool_call` 那一刻还没有号可记，只能等下一轮用正文指纹把结果消息认出来。
 	//
-	// 顺带是唯一能发现「正文已被折走」的地方——没有闸门之后，ACP 自己的自动折叠不经过本包。
+	// 顺带是唯一能发现「正文已被折走」的地方——没有闸门之后，压缩扩展自己的折叠不经过本包。
 	pi.on("context_with_system", (event) => {
 		if (latch.size() === 0) return;
 		const entries = latch.list();
 		if (debugPath) debugDump(debugPath, event.messages, entries);
 		const missing = new Set(entries.map((entry) => entry.name));
-		// ref 标签在消息末尾，没有标签的消息（比如 read 的结果）拿不到号。
-		const refs = event.messages.map((message) => acpRefOf(message));
+		// 两种 ref：legacy ACP 末尾数字号，或 context-manager 前插标签 / 摘要块 id。
+		const refs = event.messages.map((message) => messageRefOf(message));
+		const boundaryPositions = new Map<string, number>();
+		for (let i = 0; i < event.messages.length; i += 1) {
+			const ref = refs[i];
+			if (typeof ref === "string" && !boundaryPositions.has(ref)) boundaryPositions.set(ref, i);
+			const blockId = contextManagerSummaryBlockIdOf(event.messages[i]);
+			if (blockId !== null && !boundaryPositions.has(blockId)) boundaryPositions.set(blockId, i);
+		}
 
 		const findIndex = (entry: LatchedSkill): number => {
 			let index = -1;
@@ -337,25 +351,28 @@ export default async function skillLatch(pi: ExtensionAPI): Promise<void> {
 		for (const entry of entries) {
 			const index = findIndex(entry);
 			if (index < 0) continue;
-			// 结果消息自己有号（别的工具类型）→ 压到它前一条为止。
-			if (refs[index] !== null) {
-				latch.setBoundary(entry.name, refs[index] - 1);
-				missing.delete(entry.name);
+			// 正文已定位：无论能不能算出边界，都记下「曾定位过」；之后正文消失才能判定被折走。
+			latch.markLocated(entry.name);
+			missing.delete(entry.name);
+			const hit = readResultBoundary(event.messages, index, refs);
+			const existing = entry.boundary;
+			if (typeof existing === "string") {
+				const existingPos = boundaryPositions.get(existing);
+				// 旧边界仍在当前视图里且不晚于新候选：保守保留更早的 ceiling。
+				if (existingPos !== undefined && (hit === null || existingPos <= hit.index)) {
+					latch.setBoundary(entry.name, existing, existingPos);
+					continue;
+				}
+				// 旧边界被折走/失效：换成当前候选；没有候选就清空，避免报一个用不了的号。
+				if (hit !== null) latch.replaceBoundary(entry.name, hit.ref, hit.index);
+				else latch.replaceBoundary(entry.name, null);
 				continue;
 			}
-			// 自己没有号（read 结果就是这样）→ 取它**前面**最后一条有号的消息。
-			// 压缩到那里为止一定碰不到正文；取后面那条会反过来把正文包进去。
-			for (let i = index - 1; i >= 0; i--) {
-				const ref = refs[i];
-				if (ref === null || ref === undefined) continue;
-				latch.setBoundary(entry.name, ref);
-				missing.delete(entry.name);
-				break;
-			}
+			if (hit !== null) latch.setBoundary(entry.name, hit.ref, hit.index);
 		}
 		// 两种「这轮找不到」要分开：曾经定位过而现在没了 → 正文确实被折走；
 		// 从没定位到 → 只是没认出来（读的是片段、文件改过），不能断定正文没了。
-		// `forget` 内部对 boundary === null 的不动手，所以两种都调是安全的——后者被它拒掉。
+		// `forget` 内部对 boundary === null 且没 located 的不动手，所以两种都调是安全的。
 		const folded = latch.folded(missing);
 		for (const name of missing) latch.forget(name);
 		if (folded.length === 0) return;

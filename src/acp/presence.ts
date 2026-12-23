@@ -1,11 +1,12 @@
 /**
- * presence.ts — ACP 在场探测（纯逻辑，便于单测）。
+ * presence.ts — 压缩扩展在场探测（纯逻辑，便于单测）。
  *
  * ## 为什么需要探测
- * 本包的「压到哪为止」提示只在 ACP 那种带 `mNNNNN` 编号的压缩下才有信息量：边界就是 ACP 的
- * 消息编号，折没折走靠「编号还在不在」判断。没有 ACP 时这套逻辑只会**空转**——`tool_call`
- * 里钉住的条目永远拿不到编号（`boundary: null`），既报不出号码，也永远等不到撤销，
- * 登记表只增不减。于是先问「ACP 在不在」，再决定钉不钉。
+ * 本包的「压到哪为止」提示只在带消息 ref 的压缩扩展下才有信息量：`billion-context`（ACP）
+ * 的末尾数字 ref，或 `context-manager` 的前插 `m<entryId>` ref。边界就是消息 ref（或
+ * context-manager 的摘要块 id），折没折走靠「正文指纹还在不在」判断。没有这类扩展时
+ * 这套逻辑只会**空转**——`tool_call` 里钉住的条目永远拿不到编号，既报不出边界，也永远
+ * 等不到撤销，登记表只增不减。于是先问「带 ref 的压缩扩展在不在」，再决定钉不钉。
  *
  * ## 判据为什么是「上下文里出现过 ref 标签」
  * 按包名、按工具名、按 env 都能猜，但都是间接证据；而本功能消费的正是那个标签本身。
@@ -17,7 +18,7 @@
  * - `true`：强制启用；
  * - `false`：强制关闭，本包退化为纯「按需技能通道」。
  */
-import { acpRefOf } from "./ref-scan.ts";
+import { messageRefOf } from "./ref-scan.ts";
 
 export class AcpPresence {
 	private confirmed = false;
@@ -27,7 +28,7 @@ export class AcpPresence {
 		if (this.confirmed) return true;
 		// 从末尾往前扫：refs 挂在每条消息上，通常第一条就命中。只在未确认期间付这个成本。
 		for (let index = messages.length - 1; index >= 0; index--) {
-			if (acpRefOf(messages[index]) !== null) {
+			if (messageRefOf(messages[index]) !== null) {
 				this.confirmed = true;
 				break;
 			}

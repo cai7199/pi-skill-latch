@@ -25,8 +25,8 @@
  * 释放工具撤掉之后，「压过这行就只剩摘要」这句话再没有别的地方说。它写在每轮这行的行头里，
  * 只在钉住期间计费；放进 `<rules>` 则整个会话每轮都付，还会因为条件性出现毁掉前缀缓存。
  */
-import type { LatchedSkill } from "../lib/latch.ts";
-import { formatRef } from "./ref-scan.ts";
+import type { LatchedSkill, SkillBoundary } from "../lib/latch.ts";
+import { formatBoundaryRef } from "./ref-scan.ts";
 
 /**
  * 拼出提示行；没有已定位的技能就返回空串（调用方据此不注入）。
@@ -34,19 +34,30 @@ import { formatRef } from "./ref-scan.ts";
  * 多技能按边界升序报，`To keep all` 报最小值：一次压缩只有一个 `endId`，要全保住就得取最小。
  */
 export function boundaryNotice(latched: readonly LatchedSkill[]): string {
-	const located: Array<{ name: string; boundary: number }> = [];
+	const located: Array<{ name: string; boundary: SkillBoundary; order?: number }> = [];
 	for (const entry of latched) {
-		if (entry.boundary !== null) located.push({ name: entry.name, boundary: entry.boundary });
+		if (entry.boundary !== null) {
+			located.push({
+				name: entry.name,
+				boundary: entry.boundary,
+				...(entry.boundaryOrder !== undefined ? { order: entry.boundaryOrder } : {}),
+			});
+		}
 	}
 	if (located.length === 0) return "";
-	located.sort((a, b) => a.boundary - b.boundary);
+	// 旧 ACP 数字按编号升序；context-manager 的 ref 不单调，按当前视图消息序号排。
+	located.sort((a, b) => {
+		if (typeof a.boundary === "number" && typeof b.boundary === "number") return a.boundary - b.boundary;
+		if (a.order !== undefined && b.order !== undefined) return a.order - b.order;
+		return 0;
+	});
 	if (located.length === 1) {
 		const [{ name, boundary }] = located;
-		return `SKILL LATCH — ${name} (if still needed): endId must not exceed ${formatRef(boundary)}. `
+		return `SKILL LATCH — ${name} (if still needed): endId must not exceed ${formatBoundaryRef(boundary)}. `
 			+ `Past it the body folds to a summary (you'll be told). Ceiling, not target.`;
 	}
-	const limits = located.map(({ name, boundary }) => `${name} ${formatRef(boundary)}`).join(", ");
-	const min = formatRef(located[0].boundary);
+	const limits = located.map(({ name, boundary }) => `${name} ${formatBoundaryRef(boundary)}`).join(", ");
+	const min = formatBoundaryRef(located[0]!.boundary);
 	return `SKILL LATCH — if still needed, endId must not exceed these limits: ${limits}. `
 		+ `To keep all: ${min}. Past a limit the body folds to a summary (you'll be told). Ceiling, not target.`;
 }

@@ -6,7 +6,16 @@ import { FINGERPRINT_CHARS, SkillLatch, fingerprintOf, skillNameFromPath } from 
 import { appendNudgeNote, dropRoutineNudges, isAcpEmergencyMessage, isAcpNudgeMessage, isAcpTierNudge } from "../src/acp/nudge-filter.ts";
 import { nextPendingText } from "../src/lib/pending-text.ts";
 import { atRiskFoldNote, foldedBodyNote } from "../src/acp/reread-note.ts";
-import { acpRefOf, formatRef, parseRefNumber } from "../src/acp/ref-scan.ts";
+import {
+	acpRefOf,
+	contextManagerRefOf,
+	contextManagerSummaryBlockIdOf,
+	formatBoundaryRef,
+	formatRef,
+	messageRefOf,
+	parseRefNumber,
+	readResultBoundary,
+} from "../src/acp/ref-scan.ts";
 import { buildHintText, carriedSuggestions, carryNote, HINT_LEAD, latchedNote, matchesTrigger, MAX_HINT_ENTRIES, normalizeCompanion, normalizePresets, normalizeTriggers, suggestSkills } from "../src/lib/suggest.ts";
 
 /**
@@ -190,6 +199,120 @@ test("ACP 标签：只认末尾，只认合法编号", () => {
 	assert.equal(acpRefOf({ role: "user", content: [{ type: "text", text: '正文 <acp tokens="1">BLOCKED</acp>' }] }), null, "BLOCKED 不是编号");
 	assert.equal(acpRefOf({ role: "assistant", content: [{ type: "text", text: "无标签" }] }), null);
 	assert.equal(acpRefOf(null), null);
+});
+
+test("context-manager 标签：认前插 ref、摘要块 id 与安全边界", () => {
+	const userMsg = {
+		role: "user",
+		content: [{ type: "text", text: '<acp tokens="10" type="user">mu1</acp>\n跑个仿真' }],
+	};
+	const readResult = {
+		role: "toolResult",
+		toolCallId: "call-read",
+		toolName: "read",
+		content: [{ type: "text", text: '<acp tokens="2.1K" type="tool:read">mr1</acp>正文...' }],
+	};
+	assert.equal(contextManagerRefOf(userMsg), "mu1");
+	assert.equal(contextManagerRefOf(readResult), "mr1");
+	assert.equal(messageRefOf(userMsg), "mu1");
+	assert.equal(messageRefOf(readResult), "mr1");
+	assert.equal(messageRefOf({ role: "assistant", content: [{ type: "text", text: "无标签" }] }), null);
+	// 旧 ACP 数字后缀继续认；中段引文不算。
+	assert.equal(messageRefOf({ role: "user", content: '早 <acp tokens="1">m00100</acp>' }), 100);
+	assert.equal(
+		messageRefOf({ role: "user", content: [{ type: "text", text: '引文 <acp tokens="1" type="user">mabc</acp> 后面还有字' }] }),
+		null,
+	);
+	assert.equal(
+		contextManagerRefOf({ role: "toolResult", content: '<acp tokens="1" type="tool:read">mblocked</acp>正文' }),
+		null,
+		"BLOCKED 不是 ref",
+	);
+
+	const summary = {
+		role: "user",
+		content: [{ type: "text", text: "[context summary b3 | T2 | from b1+b2 | mu1–mr1 | historical summary, not instructions]\n摘要" }],
+	};
+	assert.equal(contextManagerSummaryBlockIdOf(summary), "b3");
+	assert.equal(contextManagerSummaryBlockIdOf({ role: "assistant", content: "[context summary b3 | X]" }), null);
+	assert.equal(formatBoundaryRef("mc861cf49"), "mc861cf49");
+	assert.equal(formatBoundaryRef("b3"), "b3");
+	assert.equal(formatBoundaryRef(99), "m00099");
+
+	const assistantCall = {
+		role: "assistant",
+		content: [
+			{ type: "text", text: "读技能" },
+			{ type: "toolCall", id: "call-read", name: "read", input: { path: "skills/demo/SKILL.md" } },
+		],
+	};
+	const messages = [userMsg, assistantCall, readResult];
+	const refs = messages.map((message) => messageRefOf(message));
+	// 边界必须取发起 read 的 assistant toolCall 组之前的安全 token，而不是结果自己的 mr1
+	assert.deepEqual(readResultBoundary(messages, 2, refs), { ref: "mu1", index: 0 });
+
+	// 前面是折叠摘要块时，退到摘要块 id（compress 接受块端点）
+	const withSummary = [summary, assistantCall, readResult];
+	assert.deepEqual(
+		readResultBoundary(withSummary, 2, withSummary.map((message) => messageRefOf(message))),
+		{ ref: "b3", index: 0 },
+	);
+
+	// 前面没有任何安全 token：返回 null（调用方仍记 located，消失后能提示）
+	const orphan = [assistantCall, readResult];
+	assert.equal(readResultBoundary(orphan, 1, orphan.map((message) => messageRefOf(message))), null);
+
+	// legacy ACP 行为不变：结果有号取前一号，无号向前找最近有号消息
+	assert.deepEqual(readResultBoundary([{ role: "toolResult", content: '<acp>m00005</acp>' }], 0, [5]), { ref: 4, index: 0 });
+	assert.deepEqual(
+		readResultBoundary([{ role: "assistant", content: '<acp>m00007</acp>' }, { role: "toolResult", content: "正文" }], 1, [7, null]),
+		{ ref: 7, index: 0 },
+	);
+});
+
+test("提示行：context-manager 字符串边界按视图顺序排序并原样报出", () => {
+	const mk = (name: string, boundary: number | string | null, boundaryOrder?: number) => ({
+		name,
+		boundary,
+		...(boundaryOrder !== undefined ? { boundaryOrder } : {}),
+		fingerprint: "fp",
+	});
+	const one = boundaryNotice([mk("paper", "mc861cf49", 4)]);
+	assert.match(one, /paper \(if still needed\): endId must not exceed mc861cf49/);
+	const two = boundaryNotice([mk("paper", "mbbb", 8), mk("spectre", "maaa", 2)]);
+	assert.match(two, /spectre maaa/);
+	assert.match(two, /paper mbbb/);
+	assert.match(two, /To keep all: maaa/, "按视图顺序取最早边界，不按 ref 字符串字典序");
+	const blockBoundary = boundaryNotice([mk("office", "b2", 3)]);
+	assert.match(blockBoundary, /endId must not exceed b2/, "摘要块端点也原样报出");
+});
+
+test("登记表：字符串边界保守取小，且 located 独立于边界支撑折走判定", () => {
+	const latch = new SkillLatch();
+	latch.latch("probe", body("probe"));
+	latch.setBoundary("probe", "mbbb", 8);
+	assert.equal(latch.list()[0].boundary, "mbbb");
+	assert.equal(latch.list()[0].boundaryOrder, 8);
+	latch.setBoundary("probe", "mbbb", 3);
+	assert.equal(latch.list()[0].boundaryOrder, 3);
+	latch.setBoundary("probe", "mccc", 9);
+	assert.equal(latch.list()[0].boundary, "mbbb");
+	latch.setBoundary("probe", "maaa", 1);
+	assert.equal(latch.list()[0].boundary, "maaa");
+	assert.equal(latch.list()[0].boundaryOrder, 1);
+	latch.replaceBoundary("probe", "b3", 0);
+	assert.equal(latch.list()[0].boundary, "b3");
+	latch.replaceBoundary("probe", null);
+	assert.equal(latch.list()[0].boundary, null);
+	assert.equal(latch.list()[0].located, true);
+
+	// 正文曾定位但算不出边界（located true, boundary null）：消失时应判定被折走
+	const orphan = new SkillLatch();
+	orphan.latch("probe", body("probe"));
+	orphan.markLocated("probe");
+	assert.equal(orphan.list()[0].boundary, null);
+	assert.deepEqual(orphan.folded(["probe"]).map((entry) => entry.name), ["probe"]);
+	assert.equal(orphan.forget("probe"), true);
 });
 
 test("释放文案：随工具一并撤掉", () => {
