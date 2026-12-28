@@ -42,19 +42,31 @@ export function parseRefNumber(value: unknown): number | null {
 	return Number.isInteger(n) && n > 0 ? n : null;
 }
 
+/**
+ * 按消息对象缓存纯文本提取：每请求的 context/context_with_system 钩子会反复扫同一批消息，
+ * 消息对象跨请求身份稳定（宿主若深克隆消息只会产生缓存 miss，结果不变）。
+ */
+const messageTextCache = new WeakMap<object, string>();
+
 /** 消息的纯文本部分：字符串 content 直接用，数组 content 只收 text 块。 */
 export function messageTextOf(message: unknown): string {
 	if (typeof message !== "object" || message === null) return "";
+	const cached = messageTextCache.get(message);
+	if (cached !== undefined) return cached;
 	const { content } = message as { content?: unknown };
-	if (typeof content === "string") return content;
-	if (!Array.isArray(content)) return "";
-	const parts: string[] = [];
-	for (const part of content) {
-		if (typeof part !== "object" || part === null) continue;
-		const { type, text } = part as { type?: unknown; text?: unknown };
-		if (type === "text" && typeof text === "string") parts.push(text);
+	let text = "";
+	if (typeof content === "string") text = content;
+	else if (Array.isArray(content)) {
+		const parts: string[] = [];
+		for (const part of content) {
+			if (typeof part !== "object" || part === null) continue;
+			const { type, text: chunk } = part as { type?: unknown; text?: unknown };
+			if (type === "text" && typeof chunk === "string") parts.push(chunk);
+		}
+		text = parts.join("");
 	}
-	return parts.join("");
+	messageTextCache.set(message, text);
+	return text;
 }
 
 /**
@@ -81,9 +93,17 @@ export function contextManagerRefOf(message: unknown): string | null {
 	return /^mblocked$/i.test(ref) ? null : ref;
 }
 
+/** 按消息对象缓存 ref 结果（两个正则只跑一次）。 */
+const messageRefCache = new WeakMap<object, number | string | null>();
+
 /** 消息上能认出的 ref：优先 context-manager 前插标签，再退 ACP 末尾数字标签。 */
 export function messageRefOf(message: unknown): number | string | null {
-	return contextManagerRefOf(message) ?? acpRefOf(message);
+	if (typeof message !== "object" || message === null) return null;
+	const cached = messageRefCache.get(message);
+	if (cached !== undefined) return cached;
+	const ref = contextManagerRefOf(message) ?? acpRefOf(message);
+	messageRefCache.set(message, ref);
+	return ref;
 }
 
 /** context-manager 渲染出的摘要块 id（如 `b3`）；非 user 消息不算。 */

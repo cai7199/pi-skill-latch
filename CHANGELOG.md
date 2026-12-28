@@ -1,6 +1,8 @@
 # Changelog
 
-## [Unreleased]
+## [0.6.5] — 2026-12-27
+
+**Per-request message scans are memoized per message object.** `messageTextOf`, `messageRefOf` and `isAcpNudgeMessage` cache their result in a `WeakMap` keyed by the message object (same premise as context-manager's message cache): repeated hooks in one request drop from scanning the whole transcript every turn to scanning only new messages; a host that clones messages simply misses the cache.
 
 **Compatibility — compression boundary notes now work with `context-manager`, not only ACP.**
 `context-manager` prefixes `<acp …>m<entryId></acp>` to user/tool-result text, with an entry id

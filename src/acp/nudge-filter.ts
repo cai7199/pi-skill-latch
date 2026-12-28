@@ -39,26 +39,41 @@ const GENTLE_ANCHORS = ["This is an efficiency nudge"];
 /** 两类都带、用来认出「这是提醒」的锚点。 */
 const NUDGE_ANCHORS = [...EMERGENCY_ANCHORS, ...GENTLE_ANCHORS, "HOW TO COMPRESS", "Compressed blocks: ", "Active blocks ("];
 
+/** 按消息对象缓存文本与判定（项目内同 precedent：context-manager 的 WeakMap 缓存）。 */
+const textCache = new WeakMap<object, string>();
+const nudgeCache = new WeakMap<object, boolean>();
+
 function textOf(message: unknown): string {
 	if (typeof message !== "object" || message === null) return "";
+	const cached = textCache.get(message);
+	if (cached !== undefined) return cached;
 	const { role, content } = message as { role?: unknown; content?: unknown };
-	if (role !== "user") return "";
-	if (typeof content === "string") return content;
-	if (!Array.isArray(content)) return "";
-	return content
-		.map((part: unknown) => {
-			if (typeof part !== "object" || part === null) return "";
-			const { type, text } = part as { type?: unknown; text?: unknown };
-			return type === "text" && typeof text === "string" ? text : "";
-		})
-		.join("");
+	let text = "";
+	if (role === "user") {
+		if (typeof content === "string") text = content;
+		else if (Array.isArray(content)) {
+			text = content
+				.map((part: unknown) => {
+					if (typeof part !== "object" || part === null) return "";
+					const { type, text: chunk } = part as { type?: unknown; text?: unknown };
+					return type === "text" && typeof chunk === "string" ? chunk : "";
+				})
+				.join("");
+		}
+	}
+	textCache.set(message, text);
+	return text;
 }
 
 /** 这条消息是不是 ACP 的压缩提醒（温和或紧急）。 */
 export function isAcpNudgeMessage(message: unknown): boolean {
+	if (typeof message !== "object" || message === null) return false;
+	const cached = nudgeCache.get(message);
+	if (cached !== undefined) return cached;
 	const text = textOf(message);
-	if (!text) return false;
-	return NUDGE_ANCHORS.some((anchor) => text.includes(anchor));
+	const result = text !== "" && NUDGE_ANCHORS.some((anchor) => text.includes(anchor));
+	nudgeCache.set(message, result);
+	return result;
 }
 
 /**
